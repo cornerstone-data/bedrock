@@ -78,6 +78,7 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import logging
 import sys
 
 import numpy as np
@@ -85,6 +86,8 @@ import pandas as pd
 
 from bedrock.utils.taxonomy.bea.v2017_commodity import USA_2017_COMMODITY_CODES
 from bedrock.utils.taxonomy.bea.v2017_industry import USA_2017_INDUSTRY_CODES
+
+logger = logging.getLogger(__name__)
 
 #: Stop when the largest absolute miss on either margin is below this, in USD.
 #: Absolute, not relative, for :func:`~bedrock.transform.iot.nowcast_supply_go_control.fit_group`'s
@@ -230,6 +233,44 @@ def refuse_negative_column_targets(targets: pd.Series, year: int) -> None:
     )
 
 
+def warn_negative_residual_after_pins(
+    row_targets: pd.Series,
+    column_targets: pd.Series,
+    year: int,
+) -> None:
+    """Warn when pinned cells leave a negative residual on either margin.
+
+    After subtracting frozen Step-3 pins from the row/column targets,
+    :func:`_held_axes` silently holds any conflicted axis at its seed. A pin
+    sum larger than the margin (e.g. uncapped ``311111 x 541940`` vs the
+    pet-food row under ``pin_vet_pet_food_cell``, #1334) therefore fails
+    quietly. Warn rather than raise so a rebuild still finishes and the year
+    report can decide whether the pin prior itself must change.
+    """
+    bad_rows = row_targets[row_targets < 0.0].sort_values()
+    bad_cols = column_targets[column_targets < 0.0].sort_values()
+    if bad_rows.empty and bad_cols.empty:
+        return
+
+    def _fmt(series: pd.Series) -> str:
+        return ', '.join(
+            f'{i} ({v / 1e6:,.1f}M USD)' for i, v in series.head(5).items()
+        )
+
+    parts: list[str] = []
+    if not bad_rows.empty:
+        parts.append(f'{len(bad_rows)} row(s): {_fmt(bad_rows)}')
+    if not bad_cols.empty:
+        parts.append(f'{len(bad_cols)} column(s): {_fmt(bad_cols)}')
+    logger.warning(
+        '%s: pinned Use cells exceed the residual interior target on %s. '
+        'Those axes stay at seed under _held_axes; check whether the pin '
+        'prior is too large for the margin (#1334 / Use-pin PRs).',
+        year,
+        '; '.join(parts),
+    )
+
+
 def _held_axes(sums: pd.Series, targets: pd.Series) -> tuple[pd.Series, pd.Series]:
     """(active mask, held targets) for one axis under the guards."""
     empty = sums.abs() < EMPTY_AXIS_USD
@@ -315,6 +356,7 @@ def fit_interior(
     matrix = matrix - frozen
     row_targets = row_targets - frozen.sum(axis=1)
     column_targets = column_targets - frozen.sum(axis=0)
+    warn_negative_residual_after_pins(row_targets, column_targets, int(year))
 
     base_row_targets = row_targets.copy()
     row_active, held_rows = _held_axes(matrix.sum(axis=1), row_targets)

@@ -1452,8 +1452,24 @@ def _benchmark_cell_scaled_by_buyer_go(commodity: str, buyer: str, year: int) ->
     base_go = float(np.asarray(go.at[buyer, SEED_YEAR]).item())
     year_go = float(np.asarray(go.at[buyer, int(year)]).item())
     if base_go <= 0.0:
-        return base
+        raise ValueError(
+            f'{SEED_YEAR} gross output for buyer {buyer} is {base_go}; cannot '
+            f'scale Use cell ({commodity}, {buyer}) by a non-positive base-year GO.'
+        )
     return base * year_go / base_go
+
+
+def _benchmark_intermediate_row_share(commodity: str, buyer: str) -> float:
+    """Buyer's share of the commodity's 2017 intermediate-use row."""
+    bench = benchmark_intermediate()
+    cell = float(np.asarray(bench.at[commodity, buyer]).item())
+    row = float(np.asarray(bench.loc[commodity]).sum())
+    if row <= 0.0:
+        raise ValueError(
+            f'{SEED_YEAR} intermediate row for {commodity} sums to {row}; '
+            f'cannot form a row share for buyer {buyer}.'
+        )
+    return cell / row
 
 
 def pin_motorcycle_own_use_active() -> bool:
@@ -1474,7 +1490,12 @@ def motorcycle_own_use_cell(year: int) -> float:
 
 
 def pin_motorcycle_own_use_cell(block: pd.DataFrame, year: int) -> pd.DataFrame:
-    """Write the held motorcycle own-use cell when the flag is on."""
+    """Write the held motorcycle own-use cell when the flag is on.
+
+    Overwrites one cell after :func:`apply_column_control`, so the ``336991``
+    column total leaves the control (same contract as
+    :func:`pin_electricity_cells`). Free cells in the column are not rescaled.
+    """
     if (
         not pin_motorcycle_own_use_active()
         or MOTORCYCLE_INDUSTRY not in block.index
@@ -1491,19 +1512,39 @@ def pin_vet_pet_food_active() -> bool:
     return bool(get_usa_config().pin_vet_pet_food_cell)
 
 
-def vet_pet_food_use_cell(year: int) -> float:
-    """``311111 x 541940``, USD: 2017 cell scaled by veterinary-services GO.
+def vet_pet_food_use_cell(
+    year: int, *, row_target_usd: float | None = None
+) -> float:
+    """``311111 x 541940``, USD: buyer-GO path capped to the row's 2017 share.
 
-    Holds the 2017 Use coefficient on the carried pet-food cell so Step 5 cannot
-    invent the year-to-year A sawtooth from the thin-row residual (#1334).
+    Desired level is the 2017 cell scaled by veterinary-services GO. That path
+    alone can exceed the pet-food intermediate row (``T016 − ΣY``) in later
+    years, so the dollar write is ``min(go_scaled, share_2017 * row_target)``.
+    ``row_target_usd`` defaults to :func:`~.nowcast_interior_fit.interior_row_targets`
+    for ``311111``; tests pass it explicitly.
     """
-    return _benchmark_cell_scaled_by_buyer_go(
+    go_scaled = _benchmark_cell_scaled_by_buyer_go(
         VET_PET_FOOD_COMMODITY, VET_INDUSTRY, year
     )
+    share = _benchmark_intermediate_row_share(VET_PET_FOOD_COMMODITY, VET_INDUSTRY)
+    if row_target_usd is None:
+        from bedrock.transform.iot.nowcast_interior_fit import (  # noqa: PLC0415
+            interior_row_targets,
+        )
+
+        row_target_usd = float(
+            interior_row_targets(int(year)).at[VET_PET_FOOD_COMMODITY]
+        )
+    return min(go_scaled, max(0.0, share * float(row_target_usd)))
 
 
 def pin_vet_pet_food_cell(block: pd.DataFrame, year: int) -> pd.DataFrame:
-    """Write the held vet pet-food cell when the flag is on."""
+    """Write the held vet pet-food cell when the flag is on.
+
+    Overwrites one cell after :func:`apply_column_control`, so the ``541940``
+    column total leaves the control (same contract as
+    :func:`pin_electricity_cells`). Free cells in the column are not rescaled.
+    """
     if (
         not pin_vet_pet_food_active()
         or VET_PET_FOOD_COMMODITY not in block.index
@@ -1532,6 +1573,13 @@ def derive_intermediate_use(
     the column rescale, which reproduces the published interior to BEA's own
     publication rounding -- see :func:`reproduction_check` for exactly how much
     that is and why it is not zero.
+
+    Electricity / motorcycle / vet Use pins are written only when
+    ``theta is None`` (same gate as scrap / energy overlays: an explicit theta
+    is the caller's own experiment). The interior-fit and GRAS hold masks still
+    key off the config flags alone, so a theta experiment with a pin flag on
+    freezes whatever dollars sit in those cells after Step 3 -- not the
+    GO-scaled pin. Leave the flags off when passing an explicit theta.
     """
     _require_year(year)
     control = (
@@ -1544,8 +1592,8 @@ def derive_intermediate_use(
         shares = set_benchmark_scrap_shares(shares, control, year)
     block = apply_column_control(shares, control)
     if theta is None:
-        # The interior fit and GRAS hold these cells where they are written
-        # (nowcast_interior_fit, nowcast_mask.fixed_value_mask).
+        # Written only on the default theta path (see docstring). Hold masks
+        # key off the flags alone (nowcast_interior_fit, nowcast_mask).
         block = pin_electricity_cells(block, year)
         block = pin_motorcycle_own_use_cell(block, year)
         block = pin_vet_pet_food_cell(block, year)
