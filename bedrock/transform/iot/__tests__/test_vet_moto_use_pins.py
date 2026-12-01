@@ -235,9 +235,7 @@ def test_fit_checks_residual_targets_after_subtracting_pins(
     monkeypatch.setattr(ni, 'pinned_gas_buyers', lambda: [])
     seen: list[float] = []
 
-    def _capture(
-        row_targets: pd.Series, column_targets: pd.Series, year: int
-    ) -> None:
+    def _capture(row_targets: pd.Series, column_targets: pd.Series, year: int) -> None:
         del column_targets, year
         seen.append(float(row_targets.at[VET_ROW]))
 

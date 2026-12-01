@@ -1512,9 +1512,7 @@ def pin_vet_pet_food_active() -> bool:
     return bool(get_usa_config().pin_vet_pet_food_cell)
 
 
-def vet_pet_food_use_cell(
-    year: int, *, row_target_usd: float | None = None
-) -> float:
+def vet_pet_food_use_cell(year: int, *, row_target_usd: float | None = None) -> float:
     """``311111 x 541940``, USD: buyer-GO path capped to the row's 2017 share.
 
     Desired level is the 2017 cell scaled by veterinary-services GO. That path
