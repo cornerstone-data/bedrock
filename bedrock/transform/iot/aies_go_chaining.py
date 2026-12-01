@@ -172,10 +172,25 @@ BEA_HOLDS = frozenset({'325190'})
 #: :func:`apply_battery_family_split` redistributes the family's GO total onto
 #: AIES within-family receipt shares when ``split_battery_family_on_aies`` is
 #: on. Family total unchanged; manufacturing and summary-group totals
-#: unchanged. 2024 uses direct AIES; 2022-23 use the nearest AIES year that
-#: publishes both members (2024), because 2023 publishes ``335912`` with no
-#: ``33591``/``3359`` parent for :func:`withheld_fill` to recover ``335911``.
+#: unchanged.
+#:
+#: * **2024** -- both six-digits published; shares from that year's receipts
+#:   (~90.5% storage / ~9.5% primary).
+#: * **2023** -- AIES publishes ``335912`` only (``~$2,786M``) with no
+#:   ``33591``/``3359`` parent for :func:`withheld_fill` to recover
+#:   ``335911``. Primary GO is set to that receipt; storage takes the family
+#:   remainder. Against the prior "borrow 2024 shares" path on the same
+#:   family total (``~$42.8bn``), 9.5% would have put ``~$4.07bn`` on
+#:   primary -- about ``$1.3bn`` / ~46% above the published receipt.
+#: * **2022** -- EC publishes only bridged ``335910``, so both members take
+#:   the 2024 within-family shares. Bound vs pinning primary at the AIES
+#:   2023 receipt on the 2022 family total (``~$27.5bn``): 2024-share
+#:   primary is ``~$2.62bn``, vs ``~$2.79bn`` absolute -- about ``$0.17bn`` /
+#:   ~6% of the primary level.
 BATTERY_FAMILY: tuple[str, ...] = ('335911', '335912')
+#: Storage batteries (``335911``) and primary batteries (``335912``).
+STORAGE_BATTERY_NAICS = BATTERY_FAMILY[0]
+PRIMARY_BATTERY_NAICS = BATTERY_FAMILY[1]
 
 #: Years the within-family split runs. Matches the EC-adjusted window -- that
 #: is when the bridge forces BEA's within-family relative movement.
@@ -488,6 +503,26 @@ def _battery_member_receipts(year: int) -> pd.Series | None:
     return pd.Series(values, dtype=float)
 
 
+def _battery_primary_only_receipts(year: int) -> float | None:
+    """Published ``335912`` receipts when ``335911`` is missing, else ``None``.
+
+    AIES 2023 publishes primary alone with no parent residual for storage, so
+    the split pins primary GO to this receipt and gives storage the family
+    remainder (:func:`apply_battery_family_split`).
+    """
+    if _battery_member_receipts(year) is not None:
+        return None
+    receipts = _receipts_by_naics(year)
+    if PRIMARY_BATTERY_NAICS not in receipts.index:
+        return None
+    if STORAGE_BATTERY_NAICS in receipts.index:
+        return None
+    value = float(receipts[PRIMARY_BATTERY_NAICS])
+    if not np.isfinite(value) or value <= 0.0:
+        return None
+    return value
+
+
 @functools.cache
 def battery_family_shares(year: int) -> pd.Series:
     """Within-family receipt shares for :data:`BATTERY_FAMILY` in *year*.
@@ -496,6 +531,10 @@ def battery_family_shares(year: int) -> pd.Series:
     Otherwise takes the nearest :data:`CHAINED_YEARS` observation that
     publishes both (ties -> geometric mean), matching the spirit of
     :func:`_nearest_published` when a parent residual is unavailable.
+
+    Years that publish primary alone (AIES 2023) do not use this helper --
+    :func:`apply_battery_family_split` pins primary to the receipt and gives
+    storage the family remainder.
     """
     direct = _battery_member_receipts(year)
     if direct is not None:
@@ -533,6 +572,10 @@ def apply_battery_family_split(panel: pd.DataFrame) -> pd.DataFrame:
 
     Keeps each year's family total; leaves every other industry and every year
     outside :data:`BATTERY_SPLIT_YEARS` unchanged. Returns a new frame.
+
+    When AIES publishes primary (``335912``) but not storage (``335911``),
+    primary GO is the published receipt and storage takes the remainder --
+    not the nearest complete-year share mix.
     """
     members = [code for code in BATTERY_FAMILY if code in panel.index]
     if len(members) != len(BATTERY_FAMILY):
@@ -545,6 +588,17 @@ def apply_battery_family_split(panel: pd.DataFrame) -> pd.DataFrame:
         if year not in out.columns:
             continue
         total = float(out.loc[list(BATTERY_FAMILY), year].astype(float).sum())
+        primary_only = _battery_primary_only_receipts(year)
+        if primary_only is not None:
+            if primary_only > total + RELEASE_DUST_USD_M:
+                raise ValueError(
+                    f'{year}: AIES primary-battery receipts ({primary_only:,.1f}) '
+                    f'exceed the battery family GO total ({total:,.1f}); cannot '
+                    f'assign the remainder to {STORAGE_BATTERY_NAICS}'
+                )
+            out.at[PRIMARY_BATTERY_NAICS, year] = primary_only
+            out.at[STORAGE_BATTERY_NAICS, year] = total - primary_only
+            continue
         shares = battery_family_shares(year).reindex(list(BATTERY_FAMILY))
         out.loc[list(BATTERY_FAMILY), year] = (shares * total).to_numpy()
     return out

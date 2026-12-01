@@ -238,7 +238,7 @@ def detail_gross_output_panel(ec_adjusted: bool = True) -> pd.DataFrame:
     ⚠️ **Bridged battery family ``335911``/``335912`` redistributes onto AIES
     within-family receipt shares when ``split_battery_family_on_aies`` is set**
     (#1076, :func:`~bedrock.transform.iot.aies_go_chaining.apply_battery_family_split`),
-    and the same flag holds Use cells ``335912`` x {{``334111``, ``335912``}}
+    and the same flag holds Use cells ``335912`` x {``334111``, ``335912``}
     (:func:`~bedrock.transform.iot.nowcast_intermediate.pin_primary_battery_cells`).
     Family total held. Off by default.
     """
