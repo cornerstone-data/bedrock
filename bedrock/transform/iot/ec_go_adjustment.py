@@ -156,6 +156,46 @@ COVERAGE_BOUNDS = (0.55, 1.45)
 #: found the pair and for the two industries it flags next.
 PENDING_REVIEW = frozenset({'334118', '336414', '33641A'})
 
+#: ⚠️ **Pharma family held on BEA when ``hold_pharma_family_on_bea`` is set**
+#: (#1334).
+#:
+#: EC conditioning cuts pharmaceutical preparations (``325412``) about 13% in
+#: 2022 (``g_ec`` ~0.97 vs ``g_bea`` ~1.13) while value added stays on BEA's
+#: published line, so intermediates collapse via ``T005 ≈ GO_adj − VAPRO``.
+#: The four ``3254`` detail industries share summary group ``325`` with other
+#: chemicals. Holding ``325412`` alone deepens the cut on medicinal
+#: (``325411``) and keeps the census biologics / diagnostics boom inside the
+#: family -- a new within-``3254`` see-saw. Holding the whole family
+#: (``325411`` / ``325412`` / ``325413`` / ``325414``) keeps BEA's
+#: within-family split and blocks the EC-induced cut on preparations; the
+#: residual ~2% uniform haircut is group-``325`` rescale from other
+#: chemicals' EC growth.
+#:
+#: BEA's own thin II/GO for preparations is a separate published fact (#855)
+#: and is not re-solved here.
+PHARMA_FAMILY_HOLDS = frozenset({'325411', '325412', '325413', '325414'})
+
+
+def _pharma_family_holds() -> frozenset[str]:
+    """:data:`PHARMA_FAMILY_HOLDS` when ``hold_pharma_family_on_bea`` is set."""
+    from bedrock.utils.config.usa_config import get_usa_config  # noqa: PLC0415
+
+    return (
+        PHARMA_FAMILY_HOLDS
+        if get_usa_config().hold_pharma_family_on_bea
+        else frozenset()
+    )
+
+
+def manufacturing_ec_growth_factors() -> pd.DataFrame:
+    """Manufacturing EC factors, with the optional pharma-family hold (#1334).
+
+    Passes the active hold set into :func:`ec_growth_factors` so the
+    ``functools.cache`` key tracks the flag: off keeps census growth on
+    ``3254``; on screens the family onto BEA growth.
+    """
+    return ec_growth_factors(pending_review=PENDING_REVIEW | _pharma_family_holds())
+
 
 @functools.cache
 def _industry_parent() -> dict[str, str]:
@@ -377,7 +417,7 @@ def services81_two_part_factors() -> pd.DataFrame:
 #: Governments) are follow-ups in ``About_ec_sector_extension.md``, not
 #: entries here.
 SECTOR_CONDITIONERS = {
-    'manufacturing': (ec_growth_factors, EC_ADJUSTED_YEARS),
+    'manufacturing': (manufacturing_ec_growth_factors, EC_ADJUSTED_YEARS),
     'health': (
         functools.partial(ec_growth_factors, ('62',), COVERAGE_BOUNDS, frozenset()),
         EC_ADJUSTED_YEARS,
@@ -553,7 +593,7 @@ def main() -> int:
     pd.set_option('display.width', 220)
     print('\nEC-2022 conditioning of manufacturing detail GO (#724)')
     print(report().round(2).to_string())
-    factors = ec_growth_factors()
+    factors = manufacturing_ec_growth_factors()
     moved = (factors['g_ec'] / factors['g_bea'] - 1).abs()
     print('\nlargest growth replacements (|g_ec/g_bea - 1|):')
     print(

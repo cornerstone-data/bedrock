@@ -176,3 +176,53 @@ def test_chained_years_no_longer_carry_beas_annual_movement(
 
     # as shipped: census movement, so they do not
     assert worst_spread(adjusted) > 1e-6
+
+
+def test_pharma_family_hold_is_off_by_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Flag gate for the 3254 EC hold (#1334); empty when off, family when on."""
+    from bedrock.utils.config.usa_config import (  # noqa: PLC0415
+        USAConfig,
+        get_usa_config,
+    )
+
+    assert USAConfig.model_fields['hold_pharma_family_on_bea'].default is False
+    monkeypatch.setattr(get_usa_config(), 'hold_pharma_family_on_bea', False)
+    assert adj._pharma_family_holds() == frozenset()
+    monkeypatch.setattr(get_usa_config(), 'hold_pharma_family_on_bea', True)
+    assert adj._pharma_family_holds() == adj.PHARMA_FAMILY_HOLDS
+
+
+def test_pharma_family_hold_keeps_bea_growth_and_within_family_split(
+    raw: pd.DataFrame, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Holding the whole 3254 family blocks the EC cut without a within-family see-saw.
+
+    Flag off: preparations keep the measured census shortfall (g_ec < g_bea).
+    Flag on: every family member's g_ec equals g_bea, and the 2022 unchained
+    within-family GO shares match raw BEA -- the failure mode holding 325412
+    alone would invent.
+    """
+    from bedrock.utils.config.usa_config import get_usa_config  # noqa: PLC0415
+
+    family = sorted(adj.PHARMA_FAMILY_HOLDS)
+    adj.ec_growth_factors.cache_clear()
+
+    monkeypatch.setattr(get_usa_config(), 'hold_pharma_family_on_bea', False)
+    off = adj.manufacturing_ec_growth_factors()
+    assert float(off.loc['325412', 'g_ec']) < float(off.loc['325412', 'g_bea'])
+    assert not bool(off.loc['325412', 'screened'])
+
+    monkeypatch.setattr(get_usa_config(), 'hold_pharma_family_on_bea', True)
+    on = adj.manufacturing_ec_growth_factors()
+    pd.testing.assert_series_equal(
+        on.loc[family, 'g_ec'], on.loc[family, 'g_bea'], check_names=False
+    )
+    assert on.loc[family, 'screened'].all()
+
+    held = adj.apply_ec_adjustment(raw)
+    year = adj.CENSUS_YEAR
+    raw_shares = raw.loc[family, year] / float(raw.loc[family, year].sum())
+    held_shares = held.loc[family, year] / float(held.loc[family, year].sum())
+    pd.testing.assert_series_equal(held_shares, raw_shares, rtol=1e-9)
