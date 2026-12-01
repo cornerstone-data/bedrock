@@ -259,6 +259,16 @@ class USAConfig(BaseModel):
     # 2022 to 2024, while production is flat, its price falls 4%, employment
     # falls 1% and exports fall 20%. BEA's own output rises 0.9% (#1211).
     hold_aies_outliers_on_bea: bool = False  # DRI: WesIngwersen
+    # Redistribute bridged battery family GO (335911/335912) onto AIES
+    # within-family receipt shares for 2022-24, keeping the family total
+    # (#1076). EC 2022 publishes only 335910, so the census bridge inherits
+    # BEA's within-family relative movement and primary takes the storage/EV
+    # boom; AIES already publishes the codes separately (~$35bn storage /
+    # ~$3.7bn primary in 2024) but the ordinary AIES chain cannot correct the
+    # split without 2022 six-digit receipts. Off until smoke + MUT rebuild.
+    # See aies_go_chaining.apply_battery_family_split. (Same flag later holds
+    # the residual Use dump cells.)
+    split_battery_family_on_aies: bool = False  # DRI: bl-young
     # Chain gas distribution (221200) gross output for 2023-24 on census
     # receipts (NAICS 221210), moving its level. From 2022 to 2024 census
     # receipts fall 14.5% and EIA gas sales 17%, while BEA's output falls 5%;

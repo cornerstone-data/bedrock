@@ -156,6 +156,31 @@ POOLED_CHAINS: tuple[tuple[str, ...], ...] = (('327310', '327320'),)
 #: 2024 receipts near $96bn. BEA's own output rises 0.9%, which fits (#1211).
 BEA_HOLDS = frozenset({'325190'})
 
+#: Bridged storage/primary battery family (#1076).
+#:
+#: ⚠️ **NAICS 2022 publishes only ``335910``**, so
+#: :func:`~bedrock.transform.iot.ec_go_adjustment.ec_growth_factors` bridges the
+#: family and keeps BEA's within-family relative movement. Primary batteries
+#: (``335912``) then inherit the storage/EV boom: adjusted GO puts ~$12bn on
+#: primary in 2024 while AIES already publishes the codes separately
+#: (``335911`` ~$35.2bn, ``335912`` ~$3.7bn). The ordinary AIES chain cannot
+#: correct the split -- ``receipts_on_common_basis`` needs six-digit receipts
+#: in **both** the 2022 anchor and the chained year, and 2022 has only the
+#: bridged parent -- so both members fall back to BEA movement and keep the
+#: ~76/24 bridge shares.
+#:
+#: :func:`apply_battery_family_split` redistributes the family's GO total onto
+#: AIES within-family receipt shares when ``split_battery_family_on_aies`` is
+#: on. Family total unchanged; manufacturing and summary-group totals
+#: unchanged. 2024 uses direct AIES; 2022-23 use the nearest AIES year that
+#: publishes both members (2024), because 2023 publishes ``335912`` with no
+#: ``33591``/``3359`` parent for :func:`withheld_fill` to recover ``335911``.
+BATTERY_FAMILY: tuple[str, ...] = ('335911', '335912')
+
+#: Years the within-family split runs. Matches the EC-adjusted window -- that
+#: is when the bridge forces BEA's within-family relative movement.
+BATTERY_SPLIT_YEARS: tuple[int, ...] = (2022, 2023, 2024)
+
 
 def _f(value: object) -> float:
     """One frame or series scalar as a float.
@@ -442,6 +467,87 @@ def chain_factors(year: int, members: list[str]) -> pd.Series:
                 base.reindex(pool).sum()
             )
     return factors
+
+
+def _battery_member_receipts(year: int) -> pd.Series | None:
+    """Six-digit receipts for every :data:`BATTERY_FAMILY` member, or ``None``.
+
+    Requires every member published and positive in *year*. Bridged parents
+    (``335910``) do not count -- the point of the split is the observed
+    within-family mix.
+    """
+    receipts = _receipts_by_naics(year)
+    values: dict[str, float] = {}
+    for code in BATTERY_FAMILY:
+        if code not in receipts.index:
+            return None
+        value = float(receipts[code])
+        if not np.isfinite(value) or value <= 0.0:
+            return None
+        values[code] = value
+    return pd.Series(values, dtype=float)
+
+
+@functools.cache
+def battery_family_shares(year: int) -> pd.Series:
+    """Within-family receipt shares for :data:`BATTERY_FAMILY` in *year*.
+
+    Uses *year*'s published six-digit receipts when every member is present.
+    Otherwise takes the nearest :data:`CHAINED_YEARS` observation that
+    publishes both (ties -> geometric mean), matching the spirit of
+    :func:`_nearest_published` when a parent residual is unavailable.
+    """
+    direct = _battery_member_receipts(year)
+    if direct is not None:
+        return direct / float(direct.sum())
+
+    found: dict[int, pd.Series] = {}
+    for other in CHAINED_YEARS:
+        if other == year:
+            continue
+        got = _battery_member_receipts(other)
+        if got is not None:
+            found[other] = got
+    if not found:
+        raise ValueError(
+            f'no AIES year publishes every member of {BATTERY_FAMILY}; '
+            f'cannot split battery family GO for {year}'
+        )
+    nearest = min(abs(other - year) for other in found)
+    values = [found[other] for other in found if abs(other - year) == nearest]
+    if len(values) == 1:
+        combined = values[0]
+    else:
+        combined = pd.Series(
+            {
+                code: float(np.exp(np.mean([np.log(float(v[code])) for v in values])))
+                for code in BATTERY_FAMILY
+            },
+            dtype=float,
+        )
+    return combined / float(combined.sum())
+
+
+def apply_battery_family_split(panel: pd.DataFrame) -> pd.DataFrame:
+    """Redistribute :data:`BATTERY_FAMILY` GO onto AIES within-family shares.
+
+    Keeps each year's family total; leaves every other industry and every year
+    outside :data:`BATTERY_SPLIT_YEARS` unchanged. Returns a new frame.
+    """
+    members = [code for code in BATTERY_FAMILY if code in panel.index]
+    if len(members) != len(BATTERY_FAMILY):
+        missing = sorted(set(BATTERY_FAMILY) - set(members))
+        raise KeyError(
+            f'battery family split needs {BATTERY_FAMILY}; missing {missing}'
+        )
+    out = panel.copy()
+    for year in BATTERY_SPLIT_YEARS:
+        if year not in out.columns:
+            continue
+        total = float(out.loc[list(BATTERY_FAMILY), year].astype(float).sum())
+        shares = battery_family_shares(year).reindex(list(BATTERY_FAMILY))
+        out.loc[list(BATTERY_FAMILY), year] = (shares * total).to_numpy()
+    return out
 
 
 def apply_aies_chaining(adjusted: pd.DataFrame, raw: pd.DataFrame) -> pd.DataFrame:

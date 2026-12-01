@@ -234,6 +234,11 @@ def detail_gross_output_panel(ec_adjusted: bool = True) -> pd.DataFrame:
     ``chain_gas_distribution_on_aies`` is set** (#1004,
     :func:`~bedrock.transform.iot.aies_go_chaining.apply_utility_chaining`),
     also moving the level. Off by default.
+
+    ⚠️ **Bridged battery family ``335911``/``335912`` redistributes onto AIES
+    within-family receipt shares when ``split_battery_family_on_aies`` is set**
+    (#1076, :func:`~bedrock.transform.iot.aies_go_chaining.apply_battery_family_split`).
+    Family total held. Off by default.
     """
     if ec_adjusted:
         from bedrock.transform.iot.ec_go_adjustment import (  # noqa: PLC0415
@@ -255,6 +260,15 @@ def detail_gross_output_panel(ec_adjusted: bool = True) -> pd.DataFrame:
             )
 
             panel = apply_aies_chaining(panel, raw)
+        # After the chain: the ordinary AIES growth path cannot see the
+        # bridged 33591* split (no 2022 six-digit receipts), so redistributing
+        # the family total onto AIES shares is a separate step (#1076).
+        if config.split_battery_family_on_aies:
+            from bedrock.transform.iot.aies_go_chaining import (  # noqa: PLC0415
+                apply_battery_family_split,
+            )
+
+            panel = apply_battery_family_split(panel)
         if config.chain_gas_distribution_on_aies:
             from bedrock.transform.iot.aies_go_chaining import (  # noqa: PLC0415
                 apply_utility_chaining,
