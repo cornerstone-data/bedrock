@@ -244,6 +244,11 @@ def _pinned_interior(year: int, matrix: pd.DataFrame) -> pd.DataFrame:
     from bedrock.transform.iot.nowcast_intermediate import (  # noqa: PLC0415
         ELECTRICITY_COMMODITY,
         GAS_COMMODITY,
+        MOTORCYCLE_INDUSTRY,
+        VET_INDUSTRY,
+        VET_PET_FOOD_COMMODITY,
+        pin_motorcycle_own_use_active,
+        pin_vet_pet_food_active,
         pinned_electricity_buyers,
         pinned_gas_buyers,
     )
@@ -255,6 +260,18 @@ def _pinned_interior(year: int, matrix: pd.DataFrame) -> pd.DataFrame:
     gas_buyers = [j for j in pinned_gas_buyers() if j in matrix.columns]
     if gas_buyers and GAS_COMMODITY in matrix.index:
         held.loc[[GAS_COMMODITY], gas_buyers] = True
+    if (
+        pin_motorcycle_own_use_active()
+        and MOTORCYCLE_INDUSTRY in matrix.index
+        and MOTORCYCLE_INDUSTRY in matrix.columns
+    ):
+        held.at[MOTORCYCLE_INDUSTRY, MOTORCYCLE_INDUSTRY] = True
+    if (
+        pin_vet_pet_food_active()
+        and VET_PET_FOOD_COMMODITY in matrix.index
+        and VET_INDUSTRY in matrix.columns
+    ):
+        held.at[VET_PET_FOOD_COMMODITY, VET_INDUSTRY] = True
     return matrix.where(held, 0.0)
 
 

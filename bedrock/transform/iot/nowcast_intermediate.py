@@ -1431,6 +1431,90 @@ def pin_electricity_cells(block: pd.DataFrame, year: int) -> pd.DataFrame:
     return out
 
 
+#: Motorcycle / bicycle parts industry whose own-use Use cell balance dumps onto
+#: when inventories and column identity collide (#1334).
+MOTORCYCLE_INDUSTRY = '336991'
+#: Pet-food commodity x veterinary-services industry cell held under
+#: ``pin_vet_pet_food_cell`` (#1334).
+VET_PET_FOOD_COMMODITY = '311111'
+VET_INDUSTRY = '541940'
+
+
+def _benchmark_cell_scaled_by_buyer_go(commodity: str, buyer: str, year: int) -> float:
+    """2017 Use cell (USD) scaled by the buyer's gross-output path."""
+    _require_year(year)
+    base = float(np.asarray(benchmark_intermediate().at[commodity, buyer]).item())
+    from bedrock.transform.iot.derived_intermediate_and_value_added import (  # noqa: PLC0415
+        detail_gross_output_panel,
+    )
+
+    go = detail_gross_output_panel()
+    base_go = float(np.asarray(go.at[buyer, SEED_YEAR]).item())
+    year_go = float(np.asarray(go.at[buyer, int(year)]).item())
+    if base_go <= 0.0:
+        return base
+    return base * year_go / base_go
+
+
+def pin_motorcycle_own_use_active() -> bool:
+    """Whether ``336991 x 336991`` is written in Step 3 and held after it."""
+    return bool(get_usa_config().pin_motorcycle_own_use)
+
+
+def motorcycle_own_use_cell(year: int) -> float:
+    """``336991 x 336991``, USD: 2017 cell scaled by motorcycle industry GO.
+
+    Holds the published 2017 own-use coefficient against industry output so
+    interior fit / GRAS cannot use the diagonal as the column residual sink
+    (#1334). Keys off ``benchmark_intermediate``, not the balanced 2017 table.
+    """
+    return _benchmark_cell_scaled_by_buyer_go(
+        MOTORCYCLE_INDUSTRY, MOTORCYCLE_INDUSTRY, year
+    )
+
+
+def pin_motorcycle_own_use_cell(block: pd.DataFrame, year: int) -> pd.DataFrame:
+    """Write the held motorcycle own-use cell when the flag is on."""
+    if (
+        not pin_motorcycle_own_use_active()
+        or MOTORCYCLE_INDUSTRY not in block.index
+        or MOTORCYCLE_INDUSTRY not in block.columns
+    ):
+        return block
+    out = block.copy()
+    out.loc[MOTORCYCLE_INDUSTRY, MOTORCYCLE_INDUSTRY] = motorcycle_own_use_cell(year)
+    return out
+
+
+def pin_vet_pet_food_active() -> bool:
+    """Whether ``311111 x 541940`` is written in Step 3 and held after it."""
+    return bool(get_usa_config().pin_vet_pet_food_cell)
+
+
+def vet_pet_food_use_cell(year: int) -> float:
+    """``311111 x 541940``, USD: 2017 cell scaled by veterinary-services GO.
+
+    Holds the 2017 Use coefficient on the carried pet-food cell so Step 5 cannot
+    invent the year-to-year A sawtooth from the thin-row residual (#1334).
+    """
+    return _benchmark_cell_scaled_by_buyer_go(
+        VET_PET_FOOD_COMMODITY, VET_INDUSTRY, year
+    )
+
+
+def pin_vet_pet_food_cell(block: pd.DataFrame, year: int) -> pd.DataFrame:
+    """Write the held vet pet-food cell when the flag is on."""
+    if (
+        not pin_vet_pet_food_active()
+        or VET_PET_FOOD_COMMODITY not in block.index
+        or VET_INDUSTRY not in block.columns
+    ):
+        return block
+    out = block.copy()
+    out.loc[VET_PET_FOOD_COMMODITY, VET_INDUSTRY] = vet_pet_food_use_cell(year)
+    return out
+
+
 def derive_intermediate_use(
     year: int,
     theta: float | None = None,
@@ -1463,6 +1547,8 @@ def derive_intermediate_use(
         # The interior fit and GRAS hold these cells where they are written
         # (nowcast_interior_fit, nowcast_mask.fixed_value_mask).
         block = pin_electricity_cells(block, year)
+        block = pin_motorcycle_own_use_cell(block, year)
+        block = pin_vet_pet_food_cell(block, year)
     from bedrock.transform.iot.nowcast_s00300_use import (  # noqa: PLC0415
         overlay_s00300_intermediate_block,
     )
@@ -1521,11 +1607,20 @@ __all__ = [
     'data_center_electricity_cell',
     'data_center_electricity_index',
     'pin_electricity_cells',
+    'pin_motorcycle_own_use_active',
+    'pin_motorcycle_own_use_cell',
+    'pin_vet_pet_food_active',
+    'pin_vet_pet_food_cell',
     'pinned_electricity_buyers',
     'pinned_gas_buyers',
     'pinned_refinery_secondaries',
+    'MOTORCYCLE_INDUSTRY',
+    'motorcycle_own_use_cell',
     'REFINERY_INDUSTRY',
     'REFINERY_SECONDARY_COMMODITIES',
+    'VET_INDUSTRY',
+    'VET_PET_FOOD_COMMODITY',
+    'vet_pet_food_use_cell',
     'carried_column_shares',
     'carry_shares',
     'commodity_deflator',

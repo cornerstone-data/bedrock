@@ -399,6 +399,20 @@ class USAConfig(BaseModel):
     # near ~2.7%. See nowcast_sut_assembly.apply_refinery_secondaries_go_mix_pin
     # and #1229.
     pin_refinery_secondaries_at_go_mix: bool = False  # DRI: bl-young
+    # Hold motorcycle / bicycle parts own-use (336991 x 336991) at the 2017
+    # Use cell scaled by the buyer's gross output through interior fit and
+    # GRAS. Balance otherwise uses the diagonal as a residual sink: published
+    # own-use is ~52% of intermediate purchases, while the balanced 2017 table
+    # already puts ~92% on the diagonal, and A collapses in 2019 and again in
+    # 2022 as metals rise (#1334). OFF until smoke + MUT / balanced SUT rebuild.
+    # See nowcast_intermediate.pin_motorcycle_own_use_cell.
+    pin_motorcycle_own_use: bool = False  # DRI: bl-young
+    # Hold pet food into veterinary services (311111 x 541940) at the 2017 Use
+    # cell scaled by vet gross output through interior fit and GRAS. The cell is
+    # carried every year; EC moves 541940 GO only ~5-6%, so the A sawtooth is
+    # thin-row residual placement, not a GO hold (#1334). OFF until smoke +
+    # MUT / balanced SUT rebuild. See nowcast_intermediate.pin_vet_pet_food_cell.
+    pin_vet_pet_food_cell: bool = False  # DRI: bl-young
     # Hold electricity, utility gas, refined petroleum, coal and oil and gas
     # extraction at theta = 1 in the Step 3 price carry instead of at the
     # fitted two-regime default. theta = 1 freezes the REAL input mix; theta =
