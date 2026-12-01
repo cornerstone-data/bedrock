@@ -61,6 +61,7 @@ from typing import cast
 import pandas as pd
 import stewi
 
+from bedrock.extract.stewifbs.facility_combustion import recode_naics_to_2017
 from bedrock.transform.ghg import facility_coverage as fc
 from bedrock.transform.ghg.facility_coverage import _drop_outside_geography
 from bedrock.utils.emissions.gwp import GWP100_AR6_FULL
@@ -121,7 +122,11 @@ NOT_COMPARABLE_META = 'UMD_GHGIA_T_3_14'
 def ghgrp_co2e_by_naics(year: int, gases: dict[str, float] | None = None) -> pd.Series:
     """GHGRP emissions by facility NAICS, kg CO2e (AR6; biogenic CO2 excluded;
     all subparts but D). *gases* maps GHGRP flow names to weights (default:
-    CO2, CH4 and N2O)."""
+    CO2, CH4 and N2O).
+
+    Facility NAICS from other vintages are recoded to NAICS 2017 first
+    (:func:`recode_naics_to_2017`), matching the facility-union path (#1068).
+    """
     gases = gases or GHGRP_GWP
     flows = stewi.getInventory(
         'GHGRP', year=year, stewiformat='flowbyprocess', download_if_missing=True
@@ -135,7 +140,7 @@ def ghgrp_co2e_by_naics(year: int, gases: dict[str, float] | None = None) -> pd.
     ]
     flows = flows.merge(facilities, on='FacilityID', how='left')
     flows = _drop_outside_geography(flows, 'FlowAmount', 'GHGRP floor', year)
-    naics = flows['NAICS'].astype(str).str.replace(r'\.0$', '', regex=True)
+    naics = recode_naics_to_2017(flows['NAICS'])
     return flows.groupby(naics)['FlowAmount'].sum()
 
 

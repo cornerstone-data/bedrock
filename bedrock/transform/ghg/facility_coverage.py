@@ -38,6 +38,7 @@ from bedrock.extract.stewifbs.facility_combustion import (
     GHGRP_FLOW_MAP,
     build_facility_combustion,
     facility_sectors,
+    recode_naics_to_2017,
 )
 from bedrock.transform.ghg import ghgrp_subpart_w
 from bedrock.utils.config.common import load_crosswalk
@@ -144,6 +145,8 @@ def ghgrp_subpart_C_by_sector(year: int) -> pd.Series:
         ['FacilityID', 'NAICS', 'State']
     ]
     combustion = combustion.merge(facilities, on='FacilityID', how='left')
+    # Recode other-vintage NAICS to 2017 before BEA match (#1068).
+    combustion['NAICS'] = recode_naics_to_2017(combustion['NAICS'])
     combustion['sector'] = combustion['NAICS'].map(lambda n: _bea_of(n, to_bea))
     combustion = _drop_outside_geography(combustion, 'CO2e', 'GHGRP subpart C', year)
     resolved = combustion.dropna(subset=['sector'])
@@ -172,6 +175,8 @@ def ghgrp_process_subparts_by_sector(year: int) -> pd.Series:
         ['FacilityID', 'NAICS', 'State']
     ]
     other = other.merge(facilities, on='FacilityID', how='left')
+    # Recode other-vintage NAICS to 2017 before BEA match (#1068).
+    other['NAICS'] = recode_naics_to_2017(other['NAICS'])
     other['sector'] = other['NAICS'].map(lambda n: _bea_of(n, to_bea))
     other = _drop_outside_geography(other, 'CO2e', 'GHGRP process subparts', year)
     resolved = other.dropna(subset=['sector'])

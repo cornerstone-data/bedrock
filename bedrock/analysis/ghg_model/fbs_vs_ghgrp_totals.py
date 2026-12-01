@@ -40,6 +40,7 @@ import bedrock.analysis.time_series_B_matrix.B_change_diagnostics as bcd
 from bedrock.extract.stewifbs.facility_combustion import (
     FACILITY_SCOPE_PREFIXES,
     GHGRP_FLOW_MAP,
+    recode_naics_to_2017,
 )
 from bedrock.transform.ghg import facility_coverage as fc
 from bedrock.utils.config.config_controllers import temp_usa_config
@@ -112,6 +113,8 @@ def ghgrp_by_sector(year: int) -> pd.DataFrame:
     ]
     flows = flows.merge(facilities, on='FacilityID', how='left')
     flows = fc._drop_outside_geography(flows, 'CO2e', 'GHGRP all subparts', year)
+    # Recode other-vintage NAICS to 2017 before BEA match (#1068).
+    flows['NAICS'] = recode_naics_to_2017(flows['NAICS'])
     to_bea = {n: fc.bea_detail_for_naics(n) for n in flows['NAICS'].dropna().unique()}
     flows['sector'] = flows['NAICS'].map(to_bea)
     flows['group'] = (

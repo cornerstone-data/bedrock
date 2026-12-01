@@ -6,6 +6,7 @@ import pandas as pd
 import pytest
 
 import bedrock.transform.ghg.ghgrp_sector_floor as gf
+from bedrock.extract.stewifbs.facility_combustion import recode_naics_to_2017
 
 COAL = 'UMD_GHGIA_T_3_11.coal'
 NG_MFG = 'UMD_GHGIA_T_3_11.ng_manufacturing'
@@ -21,6 +22,25 @@ def test_match_to_sectors_uses_the_longest_prefix() -> None:
     assert out['327310'] == 3.0
     assert out['3311'] == 2.0
     assert '999999' not in out.index
+
+
+def test_recode_before_match_hits_2017_detail_sectors() -> None:
+    """Other-vintage NAICS must hit 2017 detail FBS codes after recode (#1068).
+
+    Without recode, ``333315`` (2007 photo) and ``212115`` (2022 surface coal)
+    miss their 2017 detail sectors under longest-prefix match.
+    """
+    reported = pd.Series({'333315': 35.0e6, '212115': 1.0e6})
+    sectors = pd.Index(['333316', '212112', '33331', '2121'])
+    before = gf.match_to_sectors(reported, sectors)
+    assert '333316' not in before.index
+    assert '212112' not in before.index
+
+    recoded_index = recode_naics_to_2017(pd.Series(reported.index, dtype=str))
+    by_2017 = reported.groupby(recoded_index.to_numpy()).sum()
+    after = gf.match_to_sectors(by_2017, sectors)
+    assert after['333316'] == pytest.approx(35.0e6)
+    assert after['212112'] == pytest.approx(1.0e6)
 
 
 def test_fuel_mix_falls_back_to_parent_then_pool() -> None:
