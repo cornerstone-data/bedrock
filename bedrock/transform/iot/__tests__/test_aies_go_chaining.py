@@ -388,7 +388,7 @@ def test_a_held_industry_keeps_bea_movement_though_census_observes_it(
     )
 
 
-def test_the_hold_is_off_by_default_and_names_325190(
+def test_the_hold_is_off_by_default(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from bedrock.utils.config.usa_config import (  # noqa: PLC0415
@@ -401,7 +401,6 @@ def test_the_hold_is_off_by_default_and_names_325190(
     assert ch._held_on_bea() == frozenset()
     monkeypatch.setattr(get_usa_config(), 'hold_aies_outliers_on_bea', True)
     assert ch._held_on_bea() == ch.BEA_HOLDS
-    assert frozenset({'325190'}) == ch.BEA_HOLDS
 
 
 #: Gas distribution receipts, $M, as published for NAICS 221210 (#1004).

@@ -154,7 +154,19 @@ POOLED_CHAINS: tuple[tuple[str, ...], ...] = (('327310', '327320'),)
 #: exports fall 20% ($40.0bn to $31.8bn), and AIES's own materials cost is flat
 #: (-1%), so receipts less materials would rise 53%. Price times production puts
 #: 2024 receipts near $96bn. BEA's own output rises 0.9%, which fits (#1211).
-BEA_HOLDS = frozenset({'325190'})
+#:
+#: ⚠️ **Electronic computers** (``334111``): AIES has ``334111`` receipts rising
+#: 60% from 2023 to 2024 ($14.1bn to $22.6bn). Over the same years the Federal
+#: Reserve production index for computer and peripheral equipment (``3341``)
+#: rises 6.7%, the producer price index for ``334111`` rises 1%, BLS sectoral
+#: output for parent ``33411`` is flat (+0.1%, $20.1bn), and BEA's own output
+#: falls 14%. Census domestic exports of ``334111`` rise 80%, and AIES materials
+#: track receipts (+61%), so the survey is internally consistent on costs and
+#: trade agrees on direction -- but accepting the chain would put conditioned
+#: GO near $43bn against ~$20bn independent dollar output for the whole
+#: ``33411`` family. BEA's own movement fits the production / sectoral path
+#: (#1076).
+BEA_HOLDS = frozenset({'325190', '334111'})
 
 
 def _f(value: object) -> float:
