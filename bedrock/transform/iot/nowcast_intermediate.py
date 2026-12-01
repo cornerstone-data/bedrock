@@ -1431,6 +1431,60 @@ def pin_electricity_cells(block: pd.DataFrame, year: int) -> pd.DataFrame:
     return out
 
 
+#: Primary batteries commodity whose carried Use dump cells Step 5 invents
+#: when the row residual balloons (#1076).
+PRIMARY_BATTERY_COMMODITY = '335912'
+#: Buyers held when ``split_battery_family_on_aies`` is on: computers (the N
+#: spike) and own-use (the other half of the industrial dump).
+PRIMARY_BATTERY_BUYERS: tuple[str, ...] = ('334111', '335912')
+
+
+def pinned_primary_battery_buyers() -> list[str]:
+    """Buyers whose ``335912`` cell is written in Step 3 and held after it.
+
+    Empty with ``split_battery_family_on_aies`` off. Interior fit and GRAS
+    keep the cells where :func:`pin_primary_battery_cells` writes them.
+    """
+    if get_usa_config().split_battery_family_on_aies:
+        return list(PRIMARY_BATTERY_BUYERS)
+    return []
+
+
+def primary_battery_use_cell(year: int, buyer: str) -> float:
+    """``335912`` x *buyer*, USD: 2017 cell scaled by the buyer's GO.
+
+    Holds the 2017 Use coefficient against the buyer's output rather than
+    letting interior fit / GRAS invent the cell from the thin carried seed.
+    """
+    _require_year(year)
+    base = float(
+        np.asarray(benchmark_intermediate().at[PRIMARY_BATTERY_COMMODITY, buyer]).item()
+    )
+    from bedrock.transform.iot.derived_intermediate_and_value_added import (  # noqa: PLC0415, E501
+        detail_gross_output_panel,
+    )
+
+    go = detail_gross_output_panel()
+    base_go = float(np.asarray(go.at[buyer, SEED_YEAR]).item())
+    year_go = float(np.asarray(go.at[buyer, int(year)]).item())
+    if base_go <= 0.0:
+        return base
+    return base * year_go / base_go
+
+
+def pin_primary_battery_cells(block: pd.DataFrame, year: int) -> pd.DataFrame:
+    """Write the held ``335912`` cells (:func:`pinned_primary_battery_buyers`)."""
+    buyers = [j for j in pinned_primary_battery_buyers() if j in block.columns]
+    if not buyers or PRIMARY_BATTERY_COMMODITY not in block.index:
+        return block
+    out = block.copy()
+    for buyer in buyers:
+        out.loc[PRIMARY_BATTERY_COMMODITY, buyer] = primary_battery_use_cell(
+            year, buyer
+        )
+    return out
+
+
 def derive_intermediate_use(
     year: int,
     theta: float | None = None,
@@ -1463,6 +1517,7 @@ def derive_intermediate_use(
         # The interior fit and GRAS hold these cells where they are written
         # (nowcast_interior_fit, nowcast_mask.fixed_value_mask).
         block = pin_electricity_cells(block, year)
+        block = pin_primary_battery_cells(block, year)
     from bedrock.transform.iot.nowcast_s00300_use import (  # noqa: PLC0415
         overlay_s00300_intermediate_block,
     )
@@ -1521,9 +1576,14 @@ __all__ = [
     'data_center_electricity_cell',
     'data_center_electricity_index',
     'pin_electricity_cells',
+    'pin_primary_battery_cells',
     'pinned_electricity_buyers',
     'pinned_gas_buyers',
+    'pinned_primary_battery_buyers',
     'pinned_refinery_secondaries',
+    'PRIMARY_BATTERY_BUYERS',
+    'PRIMARY_BATTERY_COMMODITY',
+    'primary_battery_use_cell',
     'REFINERY_INDUSTRY',
     'REFINERY_SECONDARY_COMMODITIES',
     'carried_column_shares',

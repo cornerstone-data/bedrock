@@ -582,7 +582,10 @@ def fixed_value_mask(
 
     Also holds ``221100`` for
     :func:`~.nowcast_intermediate.pinned_electricity_buyers` at its Step 3 value
-    (data processing under ``move_data_processing_electricity_on_lbnl``).
+    (data processing under ``move_data_processing_electricity_on_lbnl``), and
+    ``335912`` for
+    :func:`~.nowcast_intermediate.pinned_primary_battery_buyers` under
+    ``split_battery_family_on_aies`` (#1076).
 
     When ``pce_constraint='tier1_fixed'``, also holds the nonzero
     ``221100 × F01000`` cell at its seed (#1008). That is a published-annual-
@@ -609,8 +612,10 @@ def fixed_value_mask(
         from bedrock.transform.iot.nowcast_intermediate import (  # noqa: PLC0415
             ELECTRICITY_COMMODITY,
             GAS_COMMODITY,
+            PRIMARY_BATTERY_COMMODITY,
             pinned_electricity_buyers,
             pinned_gas_buyers,
+            pinned_primary_battery_buyers,
         )
 
         if ELECTRICITY_COMMODITY in values.index:
@@ -622,6 +627,13 @@ def fixed_value_mask(
             )
         if GAS_COMMODITY in values.index:
             _hold_nonzero(flags, values, (GAS_COMMODITY,), pinned_gas_buyers())
+        if PRIMARY_BATTERY_COMMODITY in values.index:
+            _hold_nonzero(
+                flags,
+                values,
+                (PRIMARY_BATTERY_COMMODITY,),
+                pinned_primary_battery_buyers(),
+            )
     return flags
 
 
