@@ -202,24 +202,33 @@ def test_pharma_family_hold_keeps_bea_growth_and_within_family_split(
     Flag off: preparations keep the measured census shortfall (g_ec < g_bea).
     Flag on: every family member's g_ec equals g_bea, and the 2022 unchained
     within-family GO shares match raw BEA -- the failure mode holding 325412
-    alone would invent.
+    alone would invent. Cache keys on ``policy_holds``, so flipping the flag
+    does not need an explicit cache_clear.
     """
     from bedrock.utils.config.usa_config import get_usa_config  # noqa: PLC0415
 
     family = sorted(adj.PHARMA_FAMILY_HOLDS)
-    adj.ec_growth_factors.cache_clear()
 
     monkeypatch.setattr(get_usa_config(), 'hold_pharma_family_on_bea', False)
     off = adj.manufacturing_ec_growth_factors()
-    assert float(off.loc['325412', 'g_ec']) < float(off.loc['325412', 'g_bea'])
+    assert float(str(off.loc['325412', 'g_ec'])) < float(
+        str(off.loc['325412', 'g_bea'])
+    )
     assert not bool(off.loc['325412', 'screened'])
+    assert off.loc['325412', 'screen_reason'] == ''
 
     monkeypatch.setattr(get_usa_config(), 'hold_pharma_family_on_bea', True)
     on = adj.manufacturing_ec_growth_factors()
+    assert adj.PHARMA_FAMILY_HOLDS <= set(on.index)
     pd.testing.assert_series_equal(
         on.loc[family, 'g_ec'], on.loc[family, 'g_bea'], check_names=False
     )
     assert on.loc[family, 'screened'].all()
+    assert (on.loc[family, 'screen_reason'] == 'policy_hold').all()
+    # Pending-review codes stay labeled pending_review, not policy_hold.
+    pending = sorted(adj.PENDING_REVIEW & set(on.index))
+    assert pending
+    assert (on.loc[pending, 'screen_reason'] == 'pending_review').all()
 
     held = adj.apply_ec_adjustment(raw)
     year = adj.CENSUS_YEAR
