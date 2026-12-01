@@ -6,7 +6,10 @@ import pandas as pd
 import pytest
 
 import bedrock.transform.ghg.ghgrp_sector_floor as gf
-from bedrock.extract.stewifbs.facility_combustion import recode_naics_to_2017
+from bedrock.extract.stewifbs.facility_combustion import (
+    recode_naics_to_2017,
+    sticky_photo_merge_naics,
+)
 
 COAL = 'UMD_GHGIA_T_3_11.coal'
 NG_MFG = 'UMD_GHGIA_T_3_11.ng_manufacturing'
@@ -41,6 +44,20 @@ def test_recode_before_match_hits_2017_detail_sectors() -> None:
     after = gf.match_to_sectors(by_2017, sectors)
     assert after['333316'] == pytest.approx(35.0e6)
     assert after['212112'] == pytest.approx(1.0e6)
+
+
+def test_sticky_333310_then_match_contributes_to_333316() -> None:
+    """Plant sticky: prior 333316 + report 333310 lands on 333316 (#1309)."""
+    naics = sticky_photo_merge_naics(
+        pd.Series(['xerox']),
+        pd.Series(['333310']),
+        {'xerox': '333316'},
+    )
+    by_naics = pd.Series([29.0e6], index=naics.to_numpy())
+    matched = gf.match_to_sectors(by_naics, pd.Index(['333314', '333316', '333318']))
+    assert matched['333316'] == pytest.approx(29.0e6)
+    assert '333314' not in matched.index
+    assert '333318' not in matched.index
 
 
 def test_fuel_mix_falls_back_to_parent_then_pool() -> None:

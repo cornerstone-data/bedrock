@@ -8,6 +8,7 @@ import pytest
 from bedrock.extract.stewifbs.facility_combustion import (
     naics_to_2017,
     recode_naics_to_2017,
+    sticky_photo_merge_naics,
 )
 
 
@@ -42,3 +43,19 @@ def test_no_recode_target_outside_2017() -> None:
     recode = naics_to_2017()
     assert not set(recode) & current
     assert set(recode.values()) <= current
+
+
+def test_sticky_photo_merge_maps_333310_to_prior_detail() -> None:
+    """History on 333316 then report 333310 sticky-maps to 333316 (#1309)."""
+    fids = pd.Series(['xerox', 'orphan', 'already'])
+    naics = pd.Series(['333310', '333310', '333316'])
+    priors = {'xerox': '333316'}
+    out = sticky_photo_merge_naics(fids, naics, priors)
+    assert out.tolist() == ['333316', '333310', '333316']
+
+
+def test_sticky_photo_merge_ignores_non_photo_prior() -> None:
+    out = sticky_photo_merge_naics(
+        pd.Series(['car']), pd.Series(['333310']), {'car': '336111'}
+    )
+    assert out.tolist() == ['333310']

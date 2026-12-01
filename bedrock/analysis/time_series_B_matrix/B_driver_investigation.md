@@ -95,7 +95,7 @@ assessed on these builds. Fishing and abrasives have earlier findings in
 
 | Code | Sector | IV score | Volatility score | N_d volatility | Emissions | Driving factor | Status | Issues and PRs |
 |---|---|---|---|---|---|---|---|---|
-| `333316` | Photographic and photocopying equipment manufacturing | 0.01 → 0.00 | **0.651** → **0.651** | 0.097 → **0.102** | 0.02 | B 53%, L 47% | unresolved | none yet |
+| `333316` | Photographic and photocopying equipment manufacturing | 0.01 → 0.00 | **0.651** → **0.651** | 0.097 → **0.102** | 0.02 | B 53%, L 47% | matching fix in flight | #1309 (NAICS vintage / `333310` sticky; #1068 1:1) |
 | `519130` | Internet publishing and broadcasting and Web search portals | 0.01 → 0.01 | **0.571** → **0.516** | **0.229** → **0.135** | 0.08 | B 22%, L 78% | unresolved | none yet |
 | `532A00` | General and consumer goods rental | 0.01 → 0.01 | **0.515** → **0.503** | **0.151** → **0.146** | 0.49 | B 48%, L 52% | unresolved | none yet |
 | `336111` | Automobile manufacturing | 0.00 → 0.00 | **0.465** → **0.486** | **0.168** → **0.689** | 0.73 | B 12%, L 88% | unresolved | none yet |

@@ -61,7 +61,10 @@ from typing import cast
 import pandas as pd
 import stewi
 
-from bedrock.extract.stewifbs.facility_combustion import recode_naics_to_2017
+from bedrock.extract.stewifbs.facility_combustion import (
+    recode_naics_to_2017,
+    sticky_photo_merge_naics,
+)
 from bedrock.transform.ghg import facility_coverage as fc
 from bedrock.transform.ghg.facility_coverage import _drop_outside_geography
 from bedrock.utils.emissions.gwp import GWP100_AR6_FULL
@@ -126,6 +129,8 @@ def ghgrp_co2e_by_naics(year: int, gases: dict[str, float] | None = None) -> pd.
 
     Facility NAICS from other vintages are recoded to NAICS 2017 first
     (:func:`recode_naics_to_2017`), matching the facility-union path (#1068).
+    Facilities still on the NAICS 2022 photo merge ``333310`` are sticky-mapped
+    to their last pre-2022 photo-family detail (#1309).
     """
     gases = gases or GHGRP_GWP
     flows = stewi.getInventory(
@@ -140,7 +145,9 @@ def ghgrp_co2e_by_naics(year: int, gases: dict[str, float] | None = None) -> pd.
     ]
     flows = flows.merge(facilities, on='FacilityID', how='left')
     flows = _drop_outside_geography(flows, 'FlowAmount', 'GHGRP floor', year)
-    naics = recode_naics_to_2017(flows['NAICS'])
+    naics = sticky_photo_merge_naics(
+        flows['FacilityID'], recode_naics_to_2017(flows['NAICS'])
+    )
     return flows.groupby(naics)['FlowAmount'].sum()
 
 
