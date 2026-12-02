@@ -182,6 +182,61 @@ def recode_naics_to_2017(naics: pd.Series) -> pd.Series:
     return text.map(lambda c: recode.get(c, c))
 
 
+#: NAICS 2022 merge of three 2017 photo-family details (#1309). Cars
+#: (``336110``) and batteries (``335910``) consolidations stay out (#1321).
+PHOTO_MERGE_NAICS_2022 = '333310'
+PHOTO_FAMILY_NAICS_2017 = frozenset({'333314', '333316', '333318'})
+PHOTO_STICKY_PRIOR_YEARS = tuple(range(2017, 2022))
+
+
+def sticky_photo_merge_naics(
+    facility_ids: pd.Series,
+    naics: pd.Series,
+    priors: dict[str, str] | None = None,
+) -> pd.Series:
+    """Map facilities still on ``333310`` to their last pre-2022 photo detail.
+
+    *naics* should already be 1:1-recoded to 2017. A facility keeps ``333310``
+    unless its prior is in :data:`PHOTO_FAMILY_NAICS_2017` (Xerox Webster ->
+    ``333316``). Pass *priors* in tests; production loads them via
+    :func:`photo_merge_priors_from_ghgrp`.
+    """
+    out = naics.astype(str).copy()
+    mask = out.to_numpy() == PHOTO_MERGE_NAICS_2022
+    if not mask.any():
+        return out
+    if priors is None:
+        priors = photo_merge_priors_from_ghgrp()
+    mapped = facility_ids.astype(str).map(priors)
+    use = mask & mapped.isin(PHOTO_FAMILY_NAICS_2017).to_numpy()
+    return out.where(~use, mapped.to_numpy())
+
+
+@lru_cache(maxsize=1)
+def photo_merge_priors_from_ghgrp(
+    years: tuple[int, ...] = PHOTO_STICKY_PRIOR_YEARS,
+) -> dict[str, str]:
+    """FacilityID -> last pre-2022 photo-family NAICS, recoded to 2017.
+
+    Each facility keeps its last pre-2022 code across *years*; a later
+    non-photo code clears an earlier photo prior. Only facilities whose
+    last code is in :data:`PHOTO_FAMILY_NAICS_2017` are returned. Per-year
+    GHGRP facility loads that fail are logged and skipped.
+    """
+    last: dict[str, str] = {}
+    for y in years:
+        try:
+            fac = stewi.getInventoryFacilities('GHGRP', y, download_if_missing=True)
+        except Exception as err:
+            log.warning(
+                'photo sticky priors: GHGRP facilities %d unavailable: %s', y, err
+            )
+            continue
+        codes = recode_naics_to_2017(fac['NAICS'])
+        last.update(zip(fac['FacilityID'].astype(str), codes, strict=True))
+    return {fid: c for fid, c in last.items() if c in PHOTO_FAMILY_NAICS_2017}
+
+
 def facility_sectors(
     nei_year: int, ghgrp_year: int
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -189,7 +244,9 @@ def facility_sectors(
 
     Facility NAICS from other vintages are recoded to NAICS 2017 first
     (:func:`naics_to_2017`), so the ``NAICS`` column is on the 2017 schema the
-    FBS routes emit.
+    FBS routes emit. GHGRP rows still on the NAICS 2022 photo merge
+    ``333310`` are sticky-mapped to their last pre-2022 photo-family detail
+    (#1309); NEI is unchanged (priors are GHGRP FacilityIDs).
     """
     crosswalk = (
         load_crosswalk('NAICS_to_BEA_Crosswalk_2017')[
@@ -225,6 +282,10 @@ def facility_sectors(
             int(recoded.sum()),
             reported[recoded].value_counts().head(8).to_dict(),
         )
+    is_ghgrp = facilities['inventory'] == 'GHGRP'
+    facilities.loc[is_ghgrp, 'NAICS'] = sticky_photo_merge_naics(
+        facilities.loc[is_ghgrp, 'FacilityID'], facilities.loc[is_ghgrp, 'NAICS']
+    )
     naics = facilities['NAICS'].astype(str)
     sector = pd.Series(pd.NA, index=facilities.index, dtype='object')
     for length in (6, 5, 4, 3, 2):
