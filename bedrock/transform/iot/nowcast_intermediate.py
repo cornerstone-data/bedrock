@@ -1431,6 +1431,14 @@ def pin_electricity_cells(block: pd.DataFrame, year: int) -> pd.DataFrame:
     return out
 
 
+#: Primary batteries commodity whose carried Use dump cells Step 5 invents
+#: when the row residual balloons (#1076).
+PRIMARY_BATTERY_COMMODITY = '335912'
+#: Buyers held when ``split_battery_family_on_aies`` is on: computers (the N
+#: spike) and own-use (the other half of the industrial dump).
+PRIMARY_BATTERY_BUYERS: tuple[str, ...] = ('334111', '335912')
+
+
 #: Motorcycle / bicycle parts industry whose own-use Use cell balance dumps onto
 #: when inventories and column identity collide (#1334).
 MOTORCYCLE_INDUSTRY = '336991'
@@ -1470,6 +1478,39 @@ def _benchmark_intermediate_row_share(commodity: str, buyer: str) -> float:
             f'cannot form a row share for buyer {buyer}.'
         )
     return cell / row
+
+
+def pinned_primary_battery_buyers() -> list[str]:
+    """Buyers whose ``335912`` cell is written in Step 3 and held after it.
+
+    Empty with ``split_battery_family_on_aies`` off. Interior fit and GRAS
+    keep the cells where :func:`pin_primary_battery_cells` writes them.
+    """
+    if get_usa_config().split_battery_family_on_aies:
+        return list(PRIMARY_BATTERY_BUYERS)
+    return []
+
+
+def primary_battery_use_cell(year: int, buyer: str) -> float:
+    """``335912`` x *buyer*, USD: 2017 cell scaled by the buyer's GO.
+
+    Holds the 2017 Use coefficient against the buyer's output rather than
+    letting interior fit / GRAS invent the cell from the thin carried seed.
+    """
+    return _benchmark_cell_scaled_by_buyer_go(PRIMARY_BATTERY_COMMODITY, buyer, year)
+
+
+def pin_primary_battery_cells(block: pd.DataFrame, year: int) -> pd.DataFrame:
+    """Write the held ``335912`` cells (:func:`pinned_primary_battery_buyers`)."""
+    buyers = [j for j in pinned_primary_battery_buyers() if j in block.columns]
+    if not buyers or PRIMARY_BATTERY_COMMODITY not in block.index:
+        return block
+    out = block.copy()
+    for buyer in buyers:
+        out.loc[PRIMARY_BATTERY_COMMODITY, buyer] = primary_battery_use_cell(
+            year, buyer
+        )
+    return out
 
 
 def pin_motorcycle_own_use_active() -> bool:
@@ -1572,7 +1613,7 @@ def derive_intermediate_use(
     publication rounding -- see :func:`reproduction_check` for exactly how much
     that is and why it is not zero.
 
-    Electricity / motorcycle / vet Use pins are written only when
+    Electricity / battery / motorcycle / vet Use pins are written only when
     ``theta is None`` (same gate as scrap / energy overlays: an explicit theta
     is the caller's own experiment). The interior-fit and GRAS hold masks still
     key off the config flags alone, so a theta experiment with a pin flag on
@@ -1593,6 +1634,7 @@ def derive_intermediate_use(
         # Written only on the default theta path (see docstring). Hold masks
         # key off the flags alone (nowcast_interior_fit, nowcast_mask).
         block = pin_electricity_cells(block, year)
+        block = pin_primary_battery_cells(block, year)
         block = pin_motorcycle_own_use_cell(block, year)
         block = pin_vet_pet_food_cell(block, year)
     from bedrock.transform.iot.nowcast_s00300_use import (  # noqa: PLC0415
@@ -1653,13 +1695,18 @@ __all__ = [
     'data_center_electricity_cell',
     'data_center_electricity_index',
     'pin_electricity_cells',
+    'pin_primary_battery_cells',
     'pin_motorcycle_own_use_active',
     'pin_motorcycle_own_use_cell',
     'pin_vet_pet_food_active',
     'pin_vet_pet_food_cell',
     'pinned_electricity_buyers',
     'pinned_gas_buyers',
+    'pinned_primary_battery_buyers',
     'pinned_refinery_secondaries',
+    'PRIMARY_BATTERY_BUYERS',
+    'PRIMARY_BATTERY_COMMODITY',
+    'primary_battery_use_cell',
     'MOTORCYCLE_INDUSTRY',
     'motorcycle_own_use_cell',
     'REFINERY_INDUSTRY',

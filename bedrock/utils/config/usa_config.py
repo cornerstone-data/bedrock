@@ -259,6 +259,18 @@ class USAConfig(BaseModel):
     # 2022 to 2024, while production is flat, its price falls 4%, employment
     # falls 1% and exports fall 20%. BEA's own output rises 0.9% (#1211).
     hold_aies_outliers_on_bea: bool = False  # DRI: WesIngwersen
+    # Fix the primary-battery / computers Use dump for 2022-24 (#1076):
+    # redistribute bridged battery family GO (335911/335912) onto AIES
+    # within-family receipt shares (family total held), and hold Use cells
+    # 335912 x {334111, 335912} at the 2017 benchmark cell scaled by buyer
+    # GO through interior fit and GRAS. EC 2022 publishes only 335910, so the
+    # census bridge inherits BEA's within-family relative movement and primary
+    # takes the storage/EV boom; AIES already publishes the codes separately
+    # (~$35bn storage / ~$3.7bn primary in 2024) but the ordinary AIES chain
+    # cannot correct the split without 2022 six-digit receipts. Carried Use
+    # dust cells then absorb the thin intermediate row. Off until smoke + MUT
+    # rebuild. See apply_battery_family_split and pin_primary_battery_cells.
+    split_battery_family_on_aies: bool = False  # DRI: bl-young
     # Hold the 3254 pharmaceutical family on BEA growth at the EC-2022 GO
     # step so census conditioning does not cut preparations (325412) while
     # VA stays on BEA and intermediates collapse (T005 ≈ GO_adj - VAPRO).

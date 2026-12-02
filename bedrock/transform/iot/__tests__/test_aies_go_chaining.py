@@ -466,3 +466,98 @@ def test_the_gas_chain_flag_is_off_by_default() -> None:
     from bedrock.utils.config.usa_config import USAConfig  # noqa: PLC0415
 
     assert USAConfig.model_fields['chain_gas_distribution_on_aies'].default is False
+
+
+#: Synthetic AIES six-digit receipts for the bridged battery family (#1076).
+#: 2024 publishes both; 2023 publishes primary only (no parent residual).
+BATTERY_RECEIPTS = {
+    2023: {'335912': 2_800.0, '324110': 710.0},
+    2024: {'335911': 35_200.0, '335912': 3_700.0, '324110': 656.0},
+}
+
+
+def _battery_panel() -> pd.DataFrame:
+    """Family on a wrong ~76/24 bridge split; one outsider that must not move."""
+    return pd.DataFrame(
+        {
+            2017: [7_500.0, 2_200.0, 500.0],
+            2022: [20_800.0, 6_700.0, 820.0],
+            2023: [32_300.0, 10_400.0, 670.0],
+            2024: [37_000.0, 11_900.0, 590.0],
+        },
+        index=pd.Index(['335911', '335912', '324110'], name='industry'),
+    )
+
+
+@pytest.fixture
+def battery_receipts(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Patch census receipts for the battery split; clear the shares cache both sides."""
+
+    def fake(year: int) -> pd.Series:
+        return pd.Series(BATTERY_RECEIPTS.get(year, {}), dtype=float)
+
+    monkeypatch.setattr(ch, '_receipts_by_naics', fake)
+    ch.battery_family_shares.cache_clear()
+    yield
+    ch.battery_family_shares.cache_clear()
+
+
+def test_the_battery_split_flag_is_off_by_default() -> None:
+    from bedrock.utils.config.usa_config import USAConfig  # noqa: PLC0415
+
+    assert USAConfig.model_fields['split_battery_family_on_aies'].default is False
+
+
+def test_battery_family_total_is_held_while_shares_follow_aies(
+    battery_receipts: None,
+) -> None:
+    """Primary stops inheriting the storage boom; family dollars stay put (#1076)."""
+    raw = _battery_panel()
+    out = ch.apply_battery_family_split(raw)
+    for year in ch.BATTERY_SPLIT_YEARS:
+        assert float(out.loc[list(ch.BATTERY_FAMILY), year].sum()) == pytest.approx(
+            float(raw.loc[list(ch.BATTERY_FAMILY), year].sum()), rel=1e-12
+        )
+    # 2024 uses direct AIES shares.
+    aies = pd.Series(BATTERY_RECEIPTS[2024]).reindex(list(ch.BATTERY_FAMILY))
+    want = aies / float(aies.sum())
+    got = out.loc[list(ch.BATTERY_FAMILY), 2024] / float(
+        out.loc[list(ch.BATTERY_FAMILY), 2024].sum()
+    )
+    pd.testing.assert_series_equal(
+        got.astype(float), want.astype(float), check_names=False, rtol=1e-10
+    )
+    # 2022 has no six-digit members: nearest complete AIES year is 2024.
+    got_2022 = out.loc[list(ch.BATTERY_FAMILY), 2022] / float(
+        out.loc[list(ch.BATTERY_FAMILY), 2022].sum()
+    )
+    pd.testing.assert_series_equal(
+        got_2022.astype(float), want.astype(float), check_names=False, rtol=1e-10
+    )
+    assert _f(out.at['335912', 2024]) < _f(raw.at['335912', 2024])
+    assert _f(out.at['335911', 2024]) > _f(raw.at['335911', 2024])
+
+
+def test_battery_2023_pins_primary_to_published_receipts(
+    battery_receipts: None,
+) -> None:
+    """AIES 2023 publishes primary alone: pin that receipt, storage gets remainder."""
+    raw = _battery_panel()
+    out = ch.apply_battery_family_split(raw)
+    family = float(raw.loc[list(ch.BATTERY_FAMILY), 2023].sum())
+    primary = float(BATTERY_RECEIPTS[2023]['335912'])
+    assert _f(out.at['335912', 2023]) == pytest.approx(primary)
+    assert _f(out.at['335911', 2023]) == pytest.approx(family - primary)
+    # Against borrowing 2024's ~9.5% primary share on the same family total.
+    aies_2024 = pd.Series(BATTERY_RECEIPTS[2024]).reindex(list(ch.BATTERY_FAMILY))
+    borrowed = family * float(aies_2024['335912'] / aies_2024.sum())
+    assert primary < borrowed
+
+
+def test_battery_split_leaves_outsiders_and_pre_ec_years_alone(
+    battery_receipts: None,
+) -> None:
+    raw = _battery_panel()
+    out = ch.apply_battery_family_split(raw)
+    assert _f(out.at['324110', 2024]) == _f(raw.at['324110', 2024])
+    pd.testing.assert_series_equal(out[2017], raw[2017])
