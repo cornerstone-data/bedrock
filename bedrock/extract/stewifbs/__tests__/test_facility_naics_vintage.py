@@ -76,7 +76,9 @@ def test_photo_merge_priors_drop_facility_after_non_photo_year(
         ),
     }
 
-    def fake_facilities(inventory: str, year: int, download_if_missing: bool = True):
+    def fake_facilities(
+        inventory: str, year: int, download_if_missing: bool = True
+    ) -> pd.DataFrame:
         assert inventory == 'GHGRP'
         return by_year[year]
 
