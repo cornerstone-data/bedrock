@@ -68,6 +68,9 @@ from bedrock.transform.iot.derive_PRO_to_PUR_ratio import (
     derive_phi_usa_panel,
     derive_phi_usa_panel_published,
 )
+from bedrock.transform.iot.derived_intermediate_and_value_added import (
+    detail_gross_output_panel,
+)
 from bedrock.utils.economic.inflation_helpers_usa import (
     clear_usa_inflation_caches,
     derive_price_index_panel,
@@ -88,6 +91,10 @@ _ELECTRICITY_DISAGG_CACHED_ATTRS: tuple[str, ...] = (
 )
 
 UPSTREAM_CACHED_DERIVES: list[Callable[..., object]] = [
+    # GO panel reads config flags inside the cache (EC holds, AIES chain,
+    # EIA rebase). Clear it with the rest so a mid-process config swap cannot
+    # serve a panel built under a different flag set.
+    detail_gross_output_panel,
     derive_B_usa,
     derive_C_usa,
     derive_D_usa,

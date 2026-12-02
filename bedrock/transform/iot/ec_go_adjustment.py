@@ -156,6 +156,56 @@ COVERAGE_BOUNDS = (0.55, 1.45)
 #: found the pair and for the two industries it flags next.
 PENDING_REVIEW = frozenset({'334118', '336414', '33641A'})
 
+#: ⚠️ **Pharma family held on BEA when ``hold_pharma_family_on_bea`` is set**
+#: (#1334).
+#:
+#: EC conditioning cuts pharmaceutical preparations (``325412``) about 13% in
+#: 2022 (``g_ec`` ~0.97 vs ``g_bea`` ~1.13) while value added stays on BEA's
+#: published line, so intermediates collapse via ``T005 ≈ GO_adj − VAPRO``.
+#: The four ``3254`` detail industries share summary group ``325`` with other
+#: chemicals. Holding ``325412`` alone deepens the cut on medicinal
+#: (``325411``) and keeps the census biologics / diagnostics boom inside the
+#: family -- a new within-``3254`` see-saw. Holding the whole family
+#: (``325411`` / ``325412`` / ``325413`` / ``325414``) keeps BEA's
+#: within-family split and blocks the EC-induced cut on preparations; the
+#: residual ~2% uniform haircut is group-``325`` rescale from other
+#: chemicals' EC growth.
+#:
+#: BEA's own thin II/GO for preparations is a separate published fact (#855)
+#: and is not re-solved here.
+PHARMA_FAMILY_HOLDS = frozenset({'325411', '325412', '325413', '325414'})
+
+
+def _pharma_family_holds() -> frozenset[str]:
+    """:data:`PHARMA_FAMILY_HOLDS` when ``hold_pharma_family_on_bea`` is set."""
+    from bedrock.utils.config.usa_config import get_usa_config  # noqa: PLC0415
+
+    return (
+        PHARMA_FAMILY_HOLDS
+        if get_usa_config().hold_pharma_family_on_bea
+        else frozenset()
+    )
+
+
+def manufacturing_ec_growth_factors() -> pd.DataFrame:
+    """Manufacturing EC factors, with the optional pharma-family hold (#1334).
+
+    Passes the active hold set as ``policy_holds`` into
+    :func:`ec_growth_factors` so that cache entry is distinct from
+    pending-review-only factors (off keeps census growth on ``3254``; on
+    screens the family onto BEA growth).
+
+    ⚠️ The GO panel
+    (:func:`~bedrock.transform.iot.derived_intermediate_and_value_added.detail_gross_output_panel`)
+    is keyed only on ``ec_adjusted``. Multi-config processes must clear it via
+    :func:`~bedrock.publish.cache_reset.clear_all_publish_caches` when this
+    flag (or any other panel-affecting config) changes.
+    """
+    return ec_growth_factors(
+        pending_review=PENDING_REVIEW,
+        policy_holds=_pharma_family_holds(),
+    )
+
 
 @functools.cache
 def _industry_parent() -> dict[str, str]:
@@ -170,12 +220,18 @@ def ec_growth_factors(
     prefixes: tuple[str, ...] = ('31', '32', '33'),
     coverage_bounds: tuple[float, float] = COVERAGE_BOUNDS,
     pending_review: frozenset[str] = PENDING_REVIEW,
+    policy_holds: frozenset[str] = frozenset(),
 ) -> pd.DataFrame:
     """Per BEA industry of one EC sector family: the census-conditioned growth.
 
     Columns: ``g_ec`` (the growth applied), ``g_bea`` (what it replaces),
-    ``screened`` (kept BEA and why-relevant coverage).  Bridged-family members
+    ``screened`` (kept on BEA), ``screen_reason`` (``coverage``,
+    ``pending_review``, ``policy_hold``, or empty). Bridged-family members
     carry the family's EC growth times BEA's within-family relative movement.
+
+    ``policy_holds`` is a separate screen from ``pending_review`` so a
+    deliberate BEA hold (e.g. the pharma family) does not look like an
+    industry waiting for review in ``report()`` or in the factors frame.
 
     ⚠️ Imports the check module lazily: it reads the **raw** GO panel, and this
     module is called from inside the panel's adjusted arm — module-level
@@ -192,6 +248,13 @@ def ec_growth_factors(
     frame = implied_bea_growth(prefixes)[
         ['r17', 'g_ec', 'g_bea', 'coverage_2017']
     ].copy()
+
+    missing_holds = set(policy_holds) - set(frame.index)
+    if missing_holds:
+        raise KeyError(
+            'EC policy holds absent from growth factors '
+            f'(dropped by implied_bea_growth): {sorted(missing_holds)}'
+        )
 
     # Bridged families: overwrite each member's growth with the family EC
     # growth times BEA's within-family relative movement, weighted on raw GO.
@@ -215,13 +278,17 @@ def ec_growth_factors(
             frame.loc[member, 'g_ec'] = family_ec * relative
 
     low, high = coverage_bounds
-    screened = (
-        (frame['coverage_2017'] < low)
-        | (frame['coverage_2017'] > high)
-        | frame.index.isin(pending_review)
-    )
-    frame['screened'] = screened
-    frame.loc[screened, 'g_ec'] = frame.loc[screened, 'g_bea']
+    coverage_hit = (frame['coverage_2017'] < low) | (frame['coverage_2017'] > high)
+    pending_hit = frame.index.isin(pending_review)
+    policy_hit = frame.index.isin(policy_holds)
+    # Later masks win: coverage > pending_review > policy_hold.
+    reason = pd.Series('', index=frame.index, dtype=object)
+    reason = reason.mask(policy_hit, 'policy_hold')
+    reason = reason.mask(pending_hit, 'pending_review')
+    reason = reason.mask(coverage_hit, 'coverage')
+    frame['screen_reason'] = reason
+    frame['screened'] = reason != ''
+    frame.loc[frame['screened'], 'g_ec'] = frame.loc[frame['screened'], 'g_bea']
     return frame
 
 
@@ -377,7 +444,7 @@ def services81_two_part_factors() -> pd.DataFrame:
 #: Governments) are follow-ups in ``About_ec_sector_extension.md``, not
 #: entries here.
 SECTOR_CONDITIONERS = {
-    'manufacturing': (ec_growth_factors, EC_ADJUSTED_YEARS),
+    'manufacturing': (manufacturing_ec_growth_factors, EC_ADJUSTED_YEARS),
     'health': (
         functools.partial(ec_growth_factors, ('62',), COVERAGE_BOUNDS, frozenset()),
         EC_ADJUSTED_YEARS,
@@ -553,7 +620,7 @@ def main() -> int:
     pd.set_option('display.width', 220)
     print('\nEC-2022 conditioning of manufacturing detail GO (#724)')
     print(report().round(2).to_string())
-    factors = ec_growth_factors()
+    factors = manufacturing_ec_growth_factors()
     moved = (factors['g_ec'] / factors['g_bea'] - 1).abs()
     print('\nlargest growth replacements (|g_ec/g_bea - 1|):')
     print(

@@ -271,6 +271,15 @@ class USAConfig(BaseModel):
     # dust cells then absorb the thin intermediate row. Off until smoke + MUT
     # rebuild. See apply_battery_family_split and pin_primary_battery_cells.
     split_battery_family_on_aies: bool = False  # DRI: bl-young
+    # Hold the 3254 pharmaceutical family on BEA growth at the EC-2022 GO
+    # step so census conditioning does not cut preparations (325412) while
+    # VA stays on BEA and intermediates collapse (T005 ≈ GO_adj - VAPRO).
+    # The four detail codes are held together: holding 325412 alone dumps
+    # the cut onto 325411 and keeps the census biologics/diagnostics boom
+    # inside the family (#1334). Residual BEA thin II/GO stays under #855.
+    # OFF until smoke + MUT / balanced SUT rebuild. See
+    # ec_go_adjustment.PHARMA_FAMILY_HOLDS.
+    hold_pharma_family_on_bea: bool = False  # DRI: bl-young
     # Chain gas distribution (221200) gross output for 2023-24 on census
     # receipts (NAICS 221210), moving its level. From 2022 to 2024 census
     # receipts fall 14.5% and EIA gas sales 17%, while BEA's output falls 5%;
