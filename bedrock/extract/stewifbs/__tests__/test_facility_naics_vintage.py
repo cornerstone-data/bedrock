@@ -5,8 +5,10 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
+import bedrock.extract.stewifbs.facility_combustion as fc
 from bedrock.extract.stewifbs.facility_combustion import (
     naics_to_2017,
+    photo_merge_priors_from_ghgrp,
     recode_naics_to_2017,
     sticky_photo_merge_naics,
 )
@@ -17,7 +19,7 @@ from bedrock.extract.stewifbs.facility_combustion import (
     [
         # NAICS 2022, from GHGRP/NEI 2022 on
         ('322120', '322121'),  # paper mills
-        ('212115', '212112'),  # surface coal mining
+        ('212115', '212112'),  # underground coal mining
         ('212390', '212391'),  # other nonmetallic mineral mining
         # NAICS 2012 and 2007, in GHGRP 2017
         ('211111', '211120'),  # oil and gas extraction
@@ -59,3 +61,27 @@ def test_sticky_photo_merge_ignores_non_photo_prior() -> None:
         pd.Series(['car']), pd.Series(['333310']), {'car': '336111'}
     )
     assert out.tolist() == ['333310']
+
+
+def test_photo_merge_priors_drop_facility_after_non_photo_year(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A later non-photo NAICS clears an earlier photo prior."""
+    by_year = {
+        2017: pd.DataFrame(
+            {'FacilityID': ['xerox', 'other'], 'NAICS': ['333316', '333316']}
+        ),
+        2018: pd.DataFrame(
+            {'FacilityID': ['xerox', 'other'], 'NAICS': ['333316', '327310']}
+        ),
+    }
+
+    def fake_facilities(inventory: str, year: int, download_if_missing: bool = True):
+        assert inventory == 'GHGRP'
+        return by_year[year]
+
+    photo_merge_priors_from_ghgrp.cache_clear()
+    monkeypatch.setattr(fc.stewi, 'getInventoryFacilities', fake_facilities)
+    priors = photo_merge_priors_from_ghgrp(years=(2017, 2018))
+    assert priors == {'xerox': '333316'}
+    photo_merge_priors_from_ghgrp.cache_clear()

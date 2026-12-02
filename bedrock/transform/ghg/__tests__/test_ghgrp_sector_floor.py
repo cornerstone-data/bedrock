@@ -30,7 +30,7 @@ def test_match_to_sectors_uses_the_longest_prefix() -> None:
 def test_recode_before_match_hits_2017_detail_sectors() -> None:
     """Other-vintage NAICS must hit 2017 detail FBS codes after recode (#1068).
 
-    Without recode, ``333315`` (2007 photo) and ``212115`` (2022 surface coal)
+    Without recode, ``333315`` (2007 photo) and ``212115`` (2022 underground coal)
     miss their 2017 detail sectors under longest-prefix match.
     """
     reported = pd.Series({'333315': 35.0e6, '212115': 1.0e6})
