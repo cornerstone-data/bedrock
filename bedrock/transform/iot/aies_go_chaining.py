@@ -164,8 +164,12 @@ POOLED_CHAINS: tuple[tuple[str, ...], ...] = (('327310', '327320'),)
 #: track receipts (+61%), so the survey is internally consistent on costs and
 #: trade agrees on direction -- but accepting the chain would put conditioned
 #: GO near $43bn against ~$20bn independent dollar output for the whole
-#: ``33411`` family. BEA's own movement fits the production / sectoral path
-#: (#1076).
+#: ``33411`` family. BEA's own movement is closer to the production / sectoral
+#: path, though still below it. Hold until BEA brings AIES 2024 into its
+#: annual update (#1076). The hold also covers ``CHAINED_YEARS`` 2023: AIES
+#: receipts rise ~19% from 2022 to 2023 while BEA rises ~4%, Fed IP ~7%, BLS
+#: sectoral ~9%, and domestic exports ~3% -- elevated, milder than 2024, and
+#: accepted as the cost of one hold spanning both chained years.
 BEA_HOLDS = frozenset({'325190', '334111'})
 
 

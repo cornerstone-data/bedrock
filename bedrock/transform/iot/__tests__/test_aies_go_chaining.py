@@ -401,6 +401,7 @@ def test_the_hold_is_off_by_default(
     assert ch._held_on_bea() == frozenset()
     monkeypatch.setattr(get_usa_config(), 'hold_aies_outliers_on_bea', True)
     assert ch._held_on_bea() == ch.BEA_HOLDS
+    assert ch.BEA_HOLDS == frozenset({'325190', '334111'})
 
 
 #: Gas distribution receipts, $M, as published for NAICS 221210 (#1004).
