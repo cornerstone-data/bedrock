@@ -243,7 +243,8 @@ def warn_negative_residual_after_pins(
     After subtracting frozen Step-3 pins from the row/column targets,
     :func:`_held_axes` silently holds any conflicted axis at its seed. A pin
     sum larger than the margin (e.g. ``335912`` Use pins vs the primary-
-    battery row under ``split_battery_family_on_aies``, #1076) therefore
+    battery row under ``split_battery_family_on_aies``, #1076, or uncapped
+    ``311111 x 541940`` under ``pin_vet_pet_food_cell``, #1334) therefore
     fails quietly. Warn rather than raise so a rebuild still finishes and
     the year report can decide whether the pin prior itself must change.
     """
@@ -265,7 +266,7 @@ def warn_negative_residual_after_pins(
     logger.warning(
         '%s: pinned Use cells exceed the residual interior target on %s. '
         'Those axes stay at seed under _held_axes; check whether the pin '
-        'prior is too large for the margin (#1076 / Use-pin PRs).',
+        'prior is too large for the margin (#1076 / #1334 Use-pin PRs).',
         year,
         '; '.join(parts),
     )
@@ -285,7 +286,12 @@ def _pinned_interior(year: int, matrix: pd.DataFrame) -> pd.DataFrame:
     from bedrock.transform.iot.nowcast_intermediate import (  # noqa: PLC0415
         ELECTRICITY_COMMODITY,
         GAS_COMMODITY,
+        MOTORCYCLE_INDUSTRY,
         PRIMARY_BATTERY_COMMODITY,
+        VET_INDUSTRY,
+        VET_PET_FOOD_COMMODITY,
+        pin_motorcycle_own_use_active,
+        pin_vet_pet_food_active,
         pinned_electricity_buyers,
         pinned_gas_buyers,
         pinned_primary_battery_buyers,
@@ -301,6 +307,18 @@ def _pinned_interior(year: int, matrix: pd.DataFrame) -> pd.DataFrame:
     battery_buyers = [j for j in pinned_primary_battery_buyers() if j in matrix.columns]
     if battery_buyers and PRIMARY_BATTERY_COMMODITY in matrix.index:
         held.loc[[PRIMARY_BATTERY_COMMODITY], battery_buyers] = True
+    if (
+        pin_motorcycle_own_use_active()
+        and MOTORCYCLE_INDUSTRY in matrix.index
+        and MOTORCYCLE_INDUSTRY in matrix.columns
+    ):
+        held.at[MOTORCYCLE_INDUSTRY, MOTORCYCLE_INDUSTRY] = True
+    if (
+        pin_vet_pet_food_active()
+        and VET_PET_FOOD_COMMODITY in matrix.index
+        and VET_INDUSTRY in matrix.columns
+    ):
+        held.at[VET_PET_FOOD_COMMODITY, VET_INDUSTRY] = True
     return matrix.where(held, 0.0)
 
 

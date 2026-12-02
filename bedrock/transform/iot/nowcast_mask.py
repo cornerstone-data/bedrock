@@ -582,10 +582,12 @@ def fixed_value_mask(
 
     Also holds ``221100`` for
     :func:`~.nowcast_intermediate.pinned_electricity_buyers` at its Step 3 value
-    (data processing under ``move_data_processing_electricity_on_lbnl``), and
+    (data processing under ``move_data_processing_electricity_on_lbnl``),
     ``335912`` for
     :func:`~.nowcast_intermediate.pinned_primary_battery_buyers` under
-    ``split_battery_family_on_aies`` (#1076).
+    ``split_battery_family_on_aies`` (#1076), motorcycle own-use under
+    ``pin_motorcycle_own_use``, and the vet pet-food cell under
+    ``pin_vet_pet_food_cell`` (#1334).
 
     When ``pce_constraint='tier1_fixed'``, also holds the nonzero
     ``221100 × F01000`` cell at its seed (#1008). That is a published-annual-
@@ -612,7 +614,12 @@ def fixed_value_mask(
         from bedrock.transform.iot.nowcast_intermediate import (  # noqa: PLC0415
             ELECTRICITY_COMMODITY,
             GAS_COMMODITY,
+            MOTORCYCLE_INDUSTRY,
             PRIMARY_BATTERY_COMMODITY,
+            VET_INDUSTRY,
+            VET_PET_FOOD_COMMODITY,
+            pin_motorcycle_own_use_active,
+            pin_vet_pet_food_active,
             pinned_electricity_buyers,
             pinned_gas_buyers,
             pinned_primary_battery_buyers,
@@ -634,6 +641,10 @@ def fixed_value_mask(
                 (PRIMARY_BATTERY_COMMODITY,),
                 pinned_primary_battery_buyers(),
             )
+        if pin_motorcycle_own_use_active():
+            _hold_nonzero(flags, values, (MOTORCYCLE_INDUSTRY,), (MOTORCYCLE_INDUSTRY,))
+        if pin_vet_pet_food_active():
+            _hold_nonzero(flags, values, (VET_PET_FOOD_COMMODITY,), (VET_INDUSTRY,))
     return flags
 
 
