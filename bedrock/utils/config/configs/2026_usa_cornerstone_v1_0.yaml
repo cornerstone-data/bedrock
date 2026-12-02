@@ -2,9 +2,9 @@
 #
 # Unsuffixed family release for calendar year 2024. Same resolved fields as
 # 2026_usa_cornerstone_v1_0_2024 (the series member). Detail MUT is the
-# after-redefinition build named by nowcast_mut_vintage: v1.0.0_bad59cf, the
-# 2017-2024 rebuild on the 2026 BEA annual update with electric output on EIA's
-# 2017 level, the #1249 path, and #1303/#1305/#1306 holds below.
+# after-redefinition build named by nowcast_mut_vintage: v1.0.0_3a9300d, the
+# 2017-2024 rebuild on enable tip 3a9300d with Use-swing flags on (#1076 /
+# #1334 / #1339) plus the prior v1.0 MUT flag set (#1249 / #1303 / #1305 / #1306).
 # bea_price_index_vintage 2026Q2 is the index those tables were built with.
 # The GHG loader returns GHG_national_Cornerstone_2024.
 # cornerstone_ghg_fbs_filename names the GCS object loaded for E. When
@@ -22,7 +22,7 @@ iot_before_or_after_redefinition: after
 # Data selection
 #####
 usa_detail_io_source: nowcast
-nowcast_mut_vintage: 'v1.0.0_bad59cf'
+nowcast_mut_vintage: 'v1.0.0_3a9300d'
 usa_base_io_data_year: 2024
 usa_ghg_data_year: 2024
 bea_price_index_vintage: '2026Q2'
@@ -30,7 +30,7 @@ bea_price_index_vintage: '2026Q2'
 #####
 # Methodology selection
 #####
-cornerstone_ghg_fbs_filename: GHG_national_Cornerstone_2024_v1.0.0_bad59cf.parquet
+cornerstone_ghg_fbs_filename: GHG_national_Cornerstone_2024_v1.0.0_3a9300d.parquet
 apply_io_year_adjustments: False
 implement_waste_disaggregation: True
 waste_weights_year: match_io
