@@ -24,7 +24,10 @@ from stewicombo.globals import addChemicalMatches, compile_metadata, set_stewico
 
 from bedrock.extract.flowbyactivity import FlowByActivity
 from bedrock.extract.stewifbs.facility_combustion import build_facility_combustion
-from bedrock.transform.flowbyfunctions import assign_fips_location_system
+from bedrock.transform.flowbyfunctions import (
+    assign_fips_location_system,
+    load_fba_w_standardized_units,
+)
 from bedrock.transform.flowbysector import FlowBySector
 from bedrock.utils.config.settings import process_adjustmentpath
 from bedrock.utils.logging.flowsa_log import log
@@ -448,6 +451,172 @@ def facility_combustion_to_sector(
     )
     fbs = FlowBySector(
         facility, full_name=full_name, config=config, convert_df_to_flowby=True
+    )
+    fbs.config.update({'data_format': 'FBS'})
+    return fbs
+
+
+def industrial_ww_naics_to_sector(
+    config: dict[str, Any],
+    full_name: str,
+    external_config_path: str | None = None,
+    **_kwargs: Any,
+) -> FlowBySector:
+    """UMD industrial WW annex category totals × DMR within-category NAICS weights.
+
+    Loads ``annex_fba`` (UMD A-5.19-S12 CH4 or S16 N2O) for ``year``, then splits
+    each industry category across its 6-digit NAICS targets using stewi DMR
+    pollutant loads: COD if ≥2 target NAICS have COD>0, else BOD5 if ≥2 have
+    BOD5>0, else equal. DMR has no wastewater volume in flowbyfacility.
+
+    ``dmr_year`` defaults to ``min(year, 2023)``. Falls back through prior DMR
+    years if the preferred year is missing.
+    """
+    _ = (external_config_path, _kwargs)
+    config = dict(config)
+    year = int(config['year'])
+    annex_fba = config['annex_fba']
+    dmr_year = int(config.get('dmr_year', min(year, 2023)))
+    target_schema_year = int(config.get('target_schema_year', 2017))
+    category_naics: dict[str, tuple[str, ...]] = {
+        'Meat & Poultry': ('311611', '311615'),
+        'Pulp & Paper': ('322110', '322121', '322130'),
+        'Fruit & Vegetables': ('311411', '311421'),
+        'Ethanol Refineries': ('325193', '311221'),
+        'Breweries': ('312120',),
+        'Petroleum Refineries': ('324110',),
+    }
+    bod5_names = ('BOD, 5-day, 20 deg. C',)
+    cod_names = (
+        'Chemical oxygen demand (COD)',
+        'Chemical oxygen demand [COD]',
+    )
+
+    annex = load_fba_w_standardized_units(
+        datasource=annex_fba,
+        year=year,
+        download_FBA_if_missing=True,
+    )
+    annex = annex.loc[
+        annex['ActivityProducedBy'].astype(str).isin(category_naics)
+        & (annex['FlowAmount'] > 0)
+    ]
+    if annex.empty:
+        raise ValueError(f'{annex_fba} {year}: no positive industry rows')
+
+    dmr_years_try = [dmr_year] + [y for y in (2023, 2022, 2020, 2017) if y != dmr_year]
+    flows = None
+    facilities = None
+    used_dmr_year = dmr_year
+    last_err: Exception | None = None
+    for try_year in dmr_years_try:
+        try:
+            flows = stewi.getInventory(
+                'DMR', try_year, stewiformat='flowbyfacility', download_if_missing=True
+            )
+            facilities = stewi.getInventoryFacilities(
+                'DMR', try_year, download_if_missing=True
+            )
+            if flows is None or getattr(flows, 'empty', True):
+                raise ValueError(f'empty DMR flowbyfacility for {try_year}')
+            if facilities is None or getattr(facilities, 'empty', True):
+                raise ValueError(f'empty DMR facilities for {try_year}')
+            used_dmr_year = try_year
+            break
+        except Exception as exc:  # noqa: BLE001 — try next DMR year
+            last_err = exc
+            log.warning(f'DMR {try_year} unavailable for industrial WW weights: {exc}')
+            flows = None
+            facilities = None
+    if flows is None or facilities is None:
+        raise ValueError(
+            f'no stewi DMR year available for industrial WW NAICS weights '
+            f'(tried {dmr_years_try}): {last_err}'
+        )
+    if used_dmr_year != dmr_year:
+        log.info(
+            f'industrial WW DMR weights: using {used_dmr_year} '
+            f'(requested {dmr_year})'
+        )
+
+    fac = facilities[['FacilityID', 'NAICS']].drop_duplicates(subset=['FacilityID'])
+    fac = fac.assign(
+        NAICS6=(fac['NAICS'].astype(str).str.replace(r'\.0$', '', regex=True).str[:6])
+    )
+    merged = flows.merge(fac, on='FacilityID', how='left')
+
+    rows: list[dict[str, object]] = []
+    for category, naics_list in category_naics.items():
+        cat_rows = annex.loc[annex['ActivityProducedBy'].astype(str) == category]
+        if cat_rows.empty:
+            continue
+        cat_total = float(cat_rows['FlowAmount'].sum())
+        cod_by_naics = {
+            n: float(
+                merged.loc[
+                    (merged['NAICS6'] == n)
+                    & merged['FlowName'].astype(str).isin(cod_names),
+                    'FlowAmount',
+                ].sum()
+            )
+            for n in naics_list
+        }
+        bod_by_naics = {
+            n: float(
+                merged.loc[
+                    (merged['NAICS6'] == n)
+                    & merged['FlowName'].astype(str).isin(bod5_names),
+                    'FlowAmount',
+                ].sum()
+            )
+            for n in naics_list
+        }
+        if sum(1 for v in cod_by_naics.values() if v > 0) >= 2:
+            metric = cod_by_naics
+            metric_name = 'COD'
+        elif sum(1 for v in bod_by_naics.values() if v > 0) >= 2:
+            metric = bod_by_naics
+            metric_name = 'BOD5'
+        else:
+            metric = {n: 1.0 for n in naics_list}
+            metric_name = 'equal'
+        metric_sum = sum(metric.values())
+        if metric_sum <= 0:
+            metric = {n: 1.0 for n in naics_list}
+            metric_sum = float(len(naics_list))
+            metric_name = 'equal'
+        log.info(
+            f'industrial WW {category}: within-NAICS weights from DMR '
+            f'{metric_name} (dmr_year={used_dmr_year})'
+        )
+        for naics in naics_list:
+            share = metric[naics] / metric_sum
+            rows.append(
+                {
+                    'Flowable': 'Industrial wastewater',
+                    'Class': 'Chemicals',
+                    'Context': 'emission/air',
+                    'Unit': 'MMT CO2e',
+                    'FlowType': 'ELEMENTARY_FLOW',
+                    'FlowAmount': cat_total * share,
+                    'Year': year,
+                    'Location': '00000',
+                    'LocationSystem': 'FIPS',
+                    'SectorProducedBy': naics,
+                    'SectorConsumedBy': np.nan,
+                    'MetaSources': f'{annex_fba};DMR_{used_dmr_year}_{metric_name}',
+                    'SectorSourceName': f'NAICS_{target_schema_year}_Code',
+                }
+            )
+
+    if not rows:
+        raise ValueError(f'{annex_fba} {year}: no NAICS attribution rows built')
+
+    fbs = FlowBySector(
+        pd.DataFrame.from_records(rows),
+        full_name=full_name,
+        config=config,
+        convert_df_to_flowby=True,
     )
     fbs.config.update({'data_format': 'FBS'})
     return fbs
