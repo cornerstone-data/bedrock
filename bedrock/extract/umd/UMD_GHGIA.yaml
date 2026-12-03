@@ -27,7 +27,7 @@ years:
 
 # Special table lists — based on EPA_GHGI.yaml parameter names
 # Flows as group headers
-multi_chem_names: ["2-S1", "4-31", "5-6", "5-15"]
+multi_chem_names: ["2-S1", "4-31", "5-6", "5-15", "7-5"]
 multi_chem_names_activity_header: ["3-7", "3-11", "3-12"]
 # Flat activities: append partial table name to activity
 flat_activity_header: ["5-10", "3-14"]
@@ -172,6 +172,12 @@ Tables:
     "5-15":
       flow: CO2e
       desc: "Table 5-15: CH4 and N2O Emissions from Field Burning of Agricultural Residues (MMT CO2 Eq.)"
+      data_reliability: 4
+
+  "Chapter 7 - Waste":
+    "7-5":
+      flow: CO2e
+      desc: "Table 7-5: Emissions from Domestic and Industrial Wastewater Treatment (MMT CO2 Eq.)"
       data_reliability: 4
 
 Annex:

@@ -139,7 +139,6 @@ source_names:
              - Rice Cultivation #CH4
              - Soda Ash Production #CO2
              - Titanium Dioxide Production #CO2
-             - Wastewater Treatment #CH4, N2O
              - Zinc Production #CO2
            FlowName: ["CO2", "CH4", "N2O"] # HFCs and other flows are pulled elsewhere
          attribution_method: direct
@@ -254,6 +253,48 @@ source_names:
                  - Sugarcane
                FlowName: ["CH4"]
 
+
+## Wastewater
+  UMD_GHGIA_T_7_5: # CH4 and N2O from domestic and industrial wastewater (same totals as T_2_S1)
+    year: *ghgi_year
+    activity_to_sector_mapping: UMD_GHGIA
+    fedefl_mapping: UMD_GHGIA_AR5_100
+    activity_sets:
+      domestic: # centralized treatment, septic systems and effluent
+        selection_fields:
+          PrimaryActivity:
+            - Domestic Treatment
+            - Domestic Effluent
+        attribution_method: direct
+
+      # UMD publishes industrial wastewater as one row; share it across the
+      # industries that treat their own wastewater with the EPA GHGI annex
+      # by-sector tables (A-249 CH4, A-253 N2O; latest EPA release, 2023).
+      industrial_ch4:
+        selection_fields:
+          PrimaryActivity: &industrial_wastewater
+            - Industrial Treatment
+            - Industrial Effluent
+          FlowName: ["CH4"]
+        attribution_method: proportional
+        attribution_source:
+          EPA_GHGI_T_A_249:
+            year: *epa_ghgi_year
+            activity_to_sector_mapping: EPA_GHGI_Cornerstone
+            fedefl_mapping: GHGI_AR5_100
+            attribution_method: direct
+
+      industrial_n2o:
+        selection_fields:
+          PrimaryActivity: *industrial_wastewater
+          FlowName: ["N2O"]
+        attribution_method: proportional
+        attribution_source:
+          EPA_GHGI_T_A_253:
+            year: *epa_ghgi_year
+            activity_to_sector_mapping: EPA_GHGI_Cornerstone
+            fedefl_mapping: GHGI_AR5_100
+            attribution_method: direct
 
 ## Fossil Fuels
   UMD_GHGIA_T_3_28: &natgas #CH4 from Natural Gas Systems

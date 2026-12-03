@@ -41,6 +41,12 @@ def test_inventory_table_stem_drops_activity_set_suffix(
         ('UMD_GHGIA_T_5_3.animals', '112000', True),
         ('EPA_GHGI_T_5_6.direct', '112A00', True),
         ('UMD_GHGIA_T_3_11.petroleum_industrial', '324110', False),
+        # Wastewater CH4 is biogenic on the utility and on self-treating industries.
+        ('UMD_GHGIA_T_7_5.domestic', '221300', True),
+        ('UMD_GHGIA_T_7_5.industrial_ch4', '311615', True),
+        ('UMD_GHGIA_T_7_5.industrial_ch4', '324110', True),
+        # EPA's T_7_5 is a landfill uncertainty table, not wastewater.
+        ('EPA_GHGI_T_7_5.direct', '324110', False),
     ],
 )
 def test_ch4_non_fossil_mask(meta: str, sector: str, expected: bool) -> None:

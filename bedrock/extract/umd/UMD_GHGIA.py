@@ -430,6 +430,10 @@ def strip_char(text: str) -> str:
         'Naphtha (<401Â° F)': 'Naphtha (<401° F)',
         'Other Oil (>401Â° F)': 'Other Oil (>401° F)',
         'Geothermala': 'Geothermal',
+        'Treatmenta': 'Treatment',  # UMD 7-5
+        'Treatmentb': 'Treatment',  # UMD 7-5
+        'Effluenta': 'Effluent',  # UMD 7-5
+        'Effluentb': 'Effluent',  # UMD 7-5
     }
     text = re.sub(r'\^\{[a-zA-Z]\}', '', text)
 
