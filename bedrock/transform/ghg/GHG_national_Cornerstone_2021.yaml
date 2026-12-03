@@ -86,6 +86,26 @@ sources_to_cache:
       - Coal
       - Petroleum
 
+  # Industrial WW: UMD A-5.19 annex category totals x DMR within-category NAICS
+  # weights (COD if >=2 NAICS have COD else BOD5 else equal).
+  UMD_GHGIA_T_A5_19_S12:
+    data_format: FBS_outside_flowsa
+    FBS_datapull_fxn: !script_function:stewiFBS industrial_ww_naics_to_sector
+    year: *ghgi_year
+    activity_to_sector_mapping: UMD_GHGIA
+    cod_flow_names: &industrial_ww_cod_flow_names
+      - Chemical oxygen demand (COD)
+      - Chemical oxygen demand [COD]
+    bod5_flow_names: &industrial_ww_bod5_flow_names
+      - BOD, 5-day, 20 deg. C
+  UMD_GHGIA_T_A5_19_S16:
+    data_format: FBS_outside_flowsa
+    FBS_datapull_fxn: !script_function:stewiFBS industrial_ww_naics_to_sector
+    year: *ghgi_year
+    activity_to_sector_mapping: UMD_GHGIA
+    cod_flow_names: *industrial_ww_cod_flow_names
+    bod5_flow_names: *industrial_ww_bod5_flow_names
+
 _attribution_sources:
   Energy_manufacturing_national_nowcast_2021: &mecs_energy_alloc
     data_format: FBS
@@ -262,22 +282,20 @@ source_names:
           PrimaryActivity: Domestic Effluent
         attribution_method: direct
 
-      # Domestic treatment is septic systems plus centralized treatment.
-      # Septic systems are households' own, so they go to households
-      # (F01000); centralized systems stay on water and sewage. UMD does not
-      # split them; EPA annex Tables A-247 (CH4) and A-251 (N2O) give shares.
+      # Domestic treatment: septic -> F01000; centralized -> 221300.
+      # Shares from UMD A-5.19-S10 (CH4) / S14 (N2O). S14 has no sludge digesters.
       domestic_treatment_ch4:
         selection_fields:
           PrimaryActivity: Domestic Treatment
           FlowName: ["CH4"]
         attribution_method: proportional
         attribution_source:
-          EPA_GHGI_T_A_247:
-            year: *epa_ghgi_year
-            activity_to_sector_mapping: EPA_GHGI_Cornerstone
-            fedefl_mapping: GHGI_AR5_100
+          UMD_GHGIA_T_A5_19_S10:
+            year: *ghgi_year
+            activity_to_sector_mapping: UMD_GHGIA
+            fedefl_mapping: UMD_GHGIA_AR5_100
             selection_fields:
-              PrimaryActivity: &domestic_treatment_systems
+              PrimaryActivity:
                 - Septic Systems
                 - Centrally-Treated Aerobic Systems
                 - Centrally-Treated Anaerobic Systems
@@ -290,17 +308,20 @@ source_names:
           FlowName: ["N2O"]
         attribution_method: proportional
         attribution_source:
-          EPA_GHGI_T_A_251:
-            year: *epa_ghgi_year
-            activity_to_sector_mapping: EPA_GHGI_Cornerstone
-            fedefl_mapping: GHGI_AR5_100
+          UMD_GHGIA_T_A5_19_S14:
+            year: *ghgi_year
+            activity_to_sector_mapping: UMD_GHGIA
+            fedefl_mapping: UMD_GHGIA_AR5_100
             selection_fields:
-              PrimaryActivity: *domestic_treatment_systems
+              PrimaryActivity:
+                - Septic Systems
+                - Centrally-Treated Aerobic Systems
+                - Centrally-Treated Anaerobic Systems
             attribution_method: direct
 
-      # UMD publishes industrial wastewater as one row; share it across the
-      # industries that treat their own wastewater with the EPA GHGI annex
-      # by-sector tables (A-249 CH4, A-253 N2O; latest EPA release, 2023).
+      # Industrial WW: UMD A-5.19-S12/S16 (sources_to_cache) x DMR NAICS weights.
+      # Keep 311612/311613 off targets (BEA 31161A). Breweries stay 312120.
+      # Effluent uses the same industry shares as treatment.
       industrial_ch4:
         selection_fields:
           PrimaryActivity: &industrial_wastewater
@@ -308,24 +329,14 @@ source_names:
             - Industrial Effluent
           FlowName: ["CH4"]
         attribution_method: proportional
-        attribution_source:
-          EPA_GHGI_T_A_249:
-            year: *epa_ghgi_year
-            activity_to_sector_mapping: EPA_GHGI_Cornerstone
-            fedefl_mapping: GHGI_AR5_100
-            attribution_method: direct
+        attribution_source: UMD_GHGIA_T_A5_19_S12
 
       industrial_n2o:
         selection_fields:
           PrimaryActivity: *industrial_wastewater
           FlowName: ["N2O"]
         attribution_method: proportional
-        attribution_source:
-          EPA_GHGI_T_A_253:
-            year: *epa_ghgi_year
-            activity_to_sector_mapping: EPA_GHGI_Cornerstone
-            fedefl_mapping: GHGI_AR5_100
-            attribution_method: direct
+        attribution_source: UMD_GHGIA_T_A5_19_S16
 
 ## Fossil Fuels
   UMD_GHGIA_T_3_28: &natgas #CH4 from Natural Gas Systems
