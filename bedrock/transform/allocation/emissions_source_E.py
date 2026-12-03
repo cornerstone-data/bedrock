@@ -72,9 +72,6 @@ def _tagged_export_fbs() -> pd.DataFrame:
         map_fbs_sectors_to_model_schema,
         resplit_waste_use_emissions,
     )
-    from bedrock.utils.emissions.ch4_classification import (  # noqa: PLC0415
-        apply_ch4_non_fossil_flowable,
-    )
 
     fbs = _load_cornerstone_ghg_fbs_from_gcs(
         base_name=_select_cornerstone_ghg_fbs_base_name()
@@ -90,7 +87,8 @@ def _tagged_export_fbs() -> pd.DataFrame:
     fbs = map_fbs_sectors_to_model_schema(fbs)
     fbs = resplit_waste_use_emissions(fbs)
     fbs = tag_fbs_rows(fbs, load_crosswalk())
-    apply_ch4_non_fossil_flowable(fbs)
+    # Biogenic CH4 GWP is applied inside add_co2e_columns (Flowable stays
+    # 'Methane' here, which apply_ch4_non_fossil_flowable would skip).
     fbs = add_co2e_columns(fbs)
 
     by_status = fbs.groupby('status', dropna=False)['co2e_ar6'].sum() / 1e9
