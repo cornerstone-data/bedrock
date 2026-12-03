@@ -193,6 +193,37 @@ Annex:
         data_reliability: 4
 
   "Annex 5":
+      # Wastewater share tables (Annexes_v2): domestic systems + industrial by sector.
+      # No year key — full time series; extract keeps the FBS year column.
+      "A5-19-S10":
+        class: Chemicals
+        unit: MMT CO2e
+        compartment: air
+        flow: CH4
+        desc: "Table A-5.19-S10: Domestic Wastewater CH4 Emissions from Septic and Centralized Systems (MMT CO2 Eq. and Percent)"
+        data_reliability: 4
+      "A5-19-S12":
+        class: Chemicals
+        unit: MMT CO2e
+        compartment: air
+        flow: CH4
+        desc: "Table A-5.19-S12: Industrial Wastewater CH4 Emissions by Sector (MMT CO2 Eq. and Percent)"
+        data_reliability: 4
+      "A5-19-S14":
+        class: Chemicals
+        unit: MMT CO2e
+        compartment: air
+        flow: N2O
+        desc: "Table A-5.19-S14: Domestic Wastewater N2O Emissions from Septic and Centralized Systems (MMT CO2 Eq. and Percent)"
+        data_reliability: 4
+      "A5-19-S16":
+        class: Chemicals
+        unit: MMT CO2e
+        compartment: air
+        flow: N2O
+        desc: "Table A-5.19-S16: Total Industrial Wastewater N2O Emissions by Sector (MMT CO2 Eq. and Percent)"
+        data_reliability: 4
+
       # A5.1-5 is the 2024 table; A5.1-S1..S7 are 2023 back to 2017.
       # Same columns: adjusted consumption (TBtu) and CO2 emissions by fuel type.
       "A5-1-5":
