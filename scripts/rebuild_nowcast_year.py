@@ -58,6 +58,10 @@ FLAGS = (
     'hold_services_seed_at_last_sas_year',
     'hold_imports_on_summary_groups',
     'condition_service_exports_on_summary',
+    'split_battery_family_on_aies',
+    'hold_pharma_family_on_bea',
+    'pin_motorcycle_own_use',
+    'pin_vet_pet_food_cell',
 )
 AFTER_MUT = 'Nowcast_Detail_Use_AfterRedef'
 GHG_METHODS = (
