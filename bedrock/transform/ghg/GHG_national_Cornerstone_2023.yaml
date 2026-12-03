@@ -81,25 +81,18 @@ sources_to_cache:
       - Coal
       - Petroleum
 
-  # Industrial WW: UMD A-5.19 annex category totals x DMR within-category NAICS
-  # weights (COD if >=2 NAICS have COD else BOD5 else equal).
+  # Industrial WW: UMD A-5.19 annex category totals x GHGRP subpart II
+  # within-category NAICS weights (>=2 NAICS with II CH4 else equal).
   UMD_GHGIA_T_A5_19_S12:
     data_format: FBS_outside_flowsa
     FBS_datapull_fxn: !script_function:stewiFBS industrial_ww_naics_to_sector
     year: *ghgi_year
     activity_to_sector_mapping: UMD_GHGIA
-    cod_flow_names: &industrial_ww_cod_flow_names
-      - Chemical oxygen demand (COD)
-      - Chemical oxygen demand [COD]
-    bod5_flow_names: &industrial_ww_bod5_flow_names
-      - BOD, 5-day, 20 deg. C
   UMD_GHGIA_T_A5_19_S16:
     data_format: FBS_outside_flowsa
     FBS_datapull_fxn: !script_function:stewiFBS industrial_ww_naics_to_sector
     year: *ghgi_year
     activity_to_sector_mapping: UMD_GHGIA
-    cod_flow_names: *industrial_ww_cod_flow_names
-    bod5_flow_names: *industrial_ww_bod5_flow_names
 
 _attribution_sources:
   Energy_manufacturing_national_nowcast_2023: &mecs_energy_alloc
@@ -314,7 +307,7 @@ source_names:
                 - Centrally-Treated Anaerobic Systems
             attribution_method: direct
 
-      # Industrial WW: UMD A-5.19-S12/S16 (sources_to_cache) x DMR NAICS weights.
+      # Industrial WW: UMD A-5.19-S12/S16 (sources_to_cache) x GHGRP subpart II NAICS weights.
       # Keep 311612/311613 off targets (BEA 31161A). Breweries stay 312120.
       # Effluent uses the same industry shares as treatment.
       industrial_ch4:

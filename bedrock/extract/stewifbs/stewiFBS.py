@@ -462,18 +462,17 @@ def industrial_ww_naics_to_sector(
     external_config_path: str | None = None,
     **_kwargs: Any,
 ) -> FlowBySector:
-    """UMD industrial WW annex category totals × DMR within-category NAICS weights.
+    """UMD industrial WW annex category totals × GHGRP subpart II NAICS weights.
 
     ``full_name`` is the UMD annex FBA (e.g. ``UMD_GHGIA_T_A5_19_S12``). Category
     → NAICS targets come from ``activity_to_sector_mapping`` rows whose ``Table``
-    lists that annex. Method YAML supplies ``cod_flow_names`` and
-    ``bod5_flow_names``. Loads stewi DMR for ``dmr_year`` if set, else method
-    ``year``.
+    lists that annex. Within-category shares use stewi GHGRP ``flowbyprocess``
+    subpart II CH4 kg when ≥2 target NAICS have positive II; otherwise equal.
+    Subpart II is weights only — UMD annex amounts stay the inventory levels.
     """
     _ = _kwargs
     config = dict(config)
     year = int(config['year'])
-    dmr_year = int(config.get('dmr_year', year))
     annex_fba = full_name
     target_schema_year = int(config['target_schema_year'])
     mapping = get_activitytosector_mapping(
@@ -493,10 +492,6 @@ def industrial_ww_naics_to_sector(
         str(activity): tuple(str(sector) for sector in group['Sector'].tolist())
         for activity, group in annex_map.groupby('Activity', sort=False)
     }
-    metric_by_flow_name = {
-        **{name: 'COD' for name in config['cod_flow_names']},
-        **{name: 'BOD5' for name in config['bod5_flow_names']},
-    }
 
     annex = load_fba_w_standardized_units(
         datasource=annex_fba,
@@ -511,23 +506,22 @@ def industrial_ww_naics_to_sector(
         raise ValueError(f'{annex_fba} {year}: no positive industry rows')
 
     flows = stewi.getInventory(
-        'DMR', dmr_year, stewiformat='flowbyfacility', download_if_missing=True
+        'GHGRP', year, stewiformat='flowbyprocess', download_if_missing=True
     )
-    facilities = stewi.getInventoryFacilities('DMR', dmr_year, download_if_missing=True)
+    facilities = stewi.getInventoryFacilities('GHGRP', year, download_if_missing=True)
     if flows is None or flows.empty:
-        raise ValueError(f'DMR flowbyfacility not available for year {dmr_year}')
+        raise ValueError(f'GHGRP flowbyprocess not available for year {year}')
     if facilities is None or facilities.empty:
-        raise ValueError(f'DMR facilities not available for year {dmr_year}')
+        raise ValueError(f'GHGRP facilities not available for year {year}')
 
     fac = facilities[['FacilityID', 'NAICS']].drop_duplicates(subset=['FacilityID'])
     fac = fac.assign(
         NAICS6=(fac['NAICS'].astype(str).str.replace(r'\.0$', '', regex=True).str[:6])
     )
-    dmr_loads = (
-        flows.merge(fac, on='FacilityID', how='left')
-        .assign(Metric=lambda x: x['FlowName'].astype(str).map(metric_by_flow_name))
-        .dropna(subset=['Metric'])
-        .groupby(['Metric', 'NAICS6'])['FlowAmount']
+    ghgrp_ii_by_naics = (
+        flows.loc[flows['Process'] == 'II']
+        .merge(fac, on='FacilityID', how='left')
+        .groupby('NAICS6')['FlowAmount']
         .sum()
     )
 
@@ -537,17 +531,15 @@ def industrial_ww_naics_to_sector(
         if cat_rows.empty:
             continue
         cat_total = float(cat_rows['FlowAmount'].sum())
-        metric = {n: 1.0 for n in naics_list}
-        metric_name = 'equal'
-        for name in ('COD', 'BOD5'):
-            loads = {n: float(dmr_loads.get((name, n), 0.0)) for n in naics_list}
-            if sum(1 for v in loads.values() if v > 0) >= 2:
-                metric, metric_name = loads, name
-                break
+        loads = {n: float(ghgrp_ii_by_naics.get(n, 0.0)) for n in naics_list}
+        if sum(1 for v in loads.values() if v > 0) >= 2:
+            metric, metric_name = loads, 'II'
+        else:
+            metric, metric_name = {n: 1.0 for n in naics_list}, 'equal'
         metric_sum = sum(metric.values())
         log.info(
             f'industrial WW {category}: within-NAICS weights from '
-            f'DMR {metric_name} (year={dmr_year})'
+            f'GHGRP {metric_name} (year={year})'
         )
         for naics in naics_list:
             share = metric[naics] / metric_sum
@@ -564,7 +556,7 @@ def industrial_ww_naics_to_sector(
                     'LocationSystem': 'FIPS',
                     'SectorProducedBy': naics,
                     'SectorConsumedBy': np.nan,
-                    'MetaSources': f'{annex_fba};DMR_{dmr_year}_{metric_name}',
+                    'MetaSources': f'{annex_fba};GHGRP_{year}_{metric_name}',
                     'SectorSourceName': f'NAICS_{target_schema_year}_Code',
                 }
             )
