@@ -47,7 +47,8 @@ _NATIONAL_TOTALS_STEM = re.compile(r'(?:^|_)T_2_(?:1|S1)$')
 _AG_CHAPTER_STEM = re.compile(r'_T_5_')
 
 # Wastewater (UMD Table 7-5): all CH4 is biogenic, on the water utility
-# (domestic) and on the industries that treat their own wastewater
+# (centralized), on households (septic systems, F01000) and on the
+# industries that treat their own wastewater
 # (industrial_ch4: meat and poultry, pulp and paper, fruit and vegetables,
 # ethanol, breweries, refineries). UMD numbering only -- EPA's T_7_5 is a
 # landfill uncertainty table.

@@ -32,8 +32,10 @@ UMD_GHGIA_T_2_S1.direct,Soda Ash Production,Carbon dioxide,co2_soda_ash_producti
 UMD_GHGIA_T_2_S1.direct,Titanium Dioxide Production,Carbon dioxide,co2_titanium_dioxide_production,mapped,
 UMD_GHGIA_T_2_S1.direct,Wastewater Treatment,Methane,ch4_wastewater_treatment,mapped,
 UMD_GHGIA_T_2_S1.direct,Wastewater Treatment,Nitrous oxide,n2o_wastewater_treatment,mapped,
-UMD_GHGIA_T_7_5.domestic,*,Methane,ch4_wastewater_treatment,mapped,"Table 7-5 domestic rows; T_2_S1 rows above kept for FBS built before the split"
-UMD_GHGIA_T_7_5.domestic,*,Nitrous oxide,n2o_wastewater_treatment,mapped,
+UMD_GHGIA_T_7_5.domestic_effluent,*,Methane,ch4_wastewater_treatment,mapped,"Table 7-5 rows; T_2_S1 rows above kept for FBS built before the split"
+UMD_GHGIA_T_7_5.domestic_effluent,*,Nitrous oxide,n2o_wastewater_treatment,mapped,
+UMD_GHGIA_T_7_5.domestic_treatment_ch4,*,Methane,ch4_wastewater_treatment,mapped,septic systems (households) and centralized treatment shared by EPA_GHGI_T_A_247
+UMD_GHGIA_T_7_5.domestic_treatment_n2o,*,Nitrous oxide,n2o_wastewater_treatment,mapped,septic systems (households) and centralized treatment shared by EPA_GHGI_T_A_251
 UMD_GHGIA_T_7_5.industrial_ch4,*,Methane,ch4_wastewater_treatment,mapped,industrial rows shared by EPA_GHGI_T_A_249
 UMD_GHGIA_T_7_5.industrial_n2o,*,Nitrous oxide,n2o_wastewater_treatment,mapped,industrial rows shared by EPA_GHGI_T_A_253
 UMD_GHGIA_T_2_S1.direct,Zinc Production,Carbon dioxide,co2_zinc_production,mapped,

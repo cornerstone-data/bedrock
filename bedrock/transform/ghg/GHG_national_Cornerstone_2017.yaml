@@ -255,12 +255,46 @@ source_names:
     activity_to_sector_mapping: UMD_GHGIA
     fedefl_mapping: UMD_GHGIA_AR5_100
     activity_sets:
-      domestic: # centralized treatment, septic systems and effluent
+      domestic_effluent: # effluent from centralized treatment
         selection_fields:
-          PrimaryActivity:
-            - Domestic Treatment
-            - Domestic Effluent
+          PrimaryActivity: Domestic Effluent
         attribution_method: direct
+
+      # Domestic treatment is septic systems plus centralized treatment.
+      # Septic systems are households' own, so they go to households
+      # (F01000); centralized systems stay on water and sewage. UMD does not
+      # split them; EPA annex Tables A-247 (CH4) and A-251 (N2O) give shares.
+      domestic_treatment_ch4:
+        selection_fields:
+          PrimaryActivity: Domestic Treatment
+          FlowName: ["CH4"]
+        attribution_method: proportional
+        attribution_source:
+          EPA_GHGI_T_A_247:
+            year: *epa_ghgi_year
+            activity_to_sector_mapping: EPA_GHGI_Cornerstone
+            fedefl_mapping: GHGI_AR5_100
+            selection_fields:
+              PrimaryActivity: &domestic_treatment_systems
+                - Septic Systems
+                - Centrally-Treated Aerobic Systems
+                - Centrally-Treated Anaerobic Systems
+                - Anaerobic Sludge Digesters
+            attribution_method: direct
+
+      domestic_treatment_n2o:
+        selection_fields:
+          PrimaryActivity: Domestic Treatment
+          FlowName: ["N2O"]
+        attribution_method: proportional
+        attribution_source:
+          EPA_GHGI_T_A_251:
+            year: *epa_ghgi_year
+            activity_to_sector_mapping: EPA_GHGI_Cornerstone
+            fedefl_mapping: GHGI_AR5_100
+            selection_fields:
+              PrimaryActivity: *domestic_treatment_systems
+            attribution_method: direct
 
       # UMD publishes industrial wastewater as one row; share it across the
       # industries that treat their own wastewater with the EPA GHGI annex

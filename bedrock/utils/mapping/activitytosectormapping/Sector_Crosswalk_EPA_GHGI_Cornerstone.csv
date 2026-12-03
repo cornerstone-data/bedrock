@@ -422,3 +422,7 @@ EPA_GHGI_Cornerstone,Ethanol Refineries,NAICS_2017_Code,325193,,325190,"EPA_GHGI
 EPA_GHGI_Cornerstone,Ethanol Refineries,NAICS_2017_Code,311221,,311221,"EPA_GHGI_T_A_249, EPA_GHGI_T_A_253"
 EPA_GHGI_Cornerstone,Breweries,NAICS_2017_Code,312120,,312120,"EPA_GHGI_T_A_249, EPA_GHGI_T_A_253"
 EPA_GHGI_Cornerstone,Petroleum Refineries,NAICS_2017_Code,324110,,324110,"EPA_GHGI_T_A_249, EPA_GHGI_T_A_253"
+EPA_GHGI_Cornerstone,Septic Systems,BEA_2017_Code,F01000,,F01000,"EPA_GHGI_T_A_247, EPA_GHGI_T_A_251"
+EPA_GHGI_Cornerstone,Centrally-Treated Aerobic Systems,NAICS_2017_Code,2213,,221300,"EPA_GHGI_T_A_247, EPA_GHGI_T_A_251"
+EPA_GHGI_Cornerstone,Centrally-Treated Anaerobic Systems,NAICS_2017_Code,2213,,221300,"EPA_GHGI_T_A_247, EPA_GHGI_T_A_251"
+EPA_GHGI_Cornerstone,Anaerobic Sludge Digesters,NAICS_2017_Code,2213,,221300,EPA_GHGI_T_A_247

@@ -43,8 +43,10 @@ def _get_epa_table_name_to_table_number_map() -> (
 #: Annex tables read from the full 2023 release (1990-2023 inventory,
 #: EPA 2025) whatever ``usa_ghg_data_year`` is: they are not in the 2023
 #: Selected_Tables set, and table numbers differ in the 2022 release.
-#: Industrial wastewater CH4 (A-249) and N2O (A-253) by sector, MMT CO2 Eq.
-PINNED_2023_ANNEX_TABLES = frozenset({"A-249", "A-253"})
+#: Domestic wastewater CH4 (A-247) and N2O (A-251) by system (septic vs
+#: centralized); industrial wastewater CH4 (A-249) and N2O (A-253) by sector.
+#: All MMT CO2 Eq.
+PINNED_2023_ANNEX_TABLES = frozenset({"A-247", "A-249", "A-251", "A-253"})
 
 
 def _get_gcs_epa_dir_for_table(tbl_name: TBL_NUMBERS) -> str:
