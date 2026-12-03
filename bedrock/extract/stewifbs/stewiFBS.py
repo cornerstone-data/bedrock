@@ -467,11 +467,13 @@ def industrial_ww_naics_to_sector(
     ``full_name`` is the UMD annex FBA (e.g. ``UMD_GHGIA_T_A5_19_S12``). Category
     → NAICS targets come from ``activity_to_sector_mapping`` rows whose ``Table``
     lists that annex. Method YAML supplies ``cod_flow_names`` and
-    ``bod5_flow_names``. Loads stewi DMR for method ``year``.
+    ``bod5_flow_names``. Loads stewi DMR for ``dmr_year`` if set, else method
+    ``year``.
     """
     _ = _kwargs
     config = dict(config)
     year = int(config['year'])
+    dmr_year = int(config.get('dmr_year', year))
     annex_fba = full_name
     target_schema_year = int(config['target_schema_year'])
     mapping = get_activitytosector_mapping(
@@ -509,13 +511,13 @@ def industrial_ww_naics_to_sector(
         raise ValueError(f'{annex_fba} {year}: no positive industry rows')
 
     flows = stewi.getInventory(
-        'DMR', year, stewiformat='flowbyfacility', download_if_missing=True
+        'DMR', dmr_year, stewiformat='flowbyfacility', download_if_missing=True
     )
-    facilities = stewi.getInventoryFacilities('DMR', year, download_if_missing=True)
+    facilities = stewi.getInventoryFacilities('DMR', dmr_year, download_if_missing=True)
     if flows is None or flows.empty:
-        raise ValueError(f'DMR flowbyfacility not available for year {year}')
+        raise ValueError(f'DMR flowbyfacility not available for year {dmr_year}')
     if facilities is None or facilities.empty:
-        raise ValueError(f'DMR facilities not available for year {year}')
+        raise ValueError(f'DMR facilities not available for year {dmr_year}')
 
     fac = facilities[['FacilityID', 'NAICS']].drop_duplicates(subset=['FacilityID'])
     fac = fac.assign(
@@ -545,7 +547,7 @@ def industrial_ww_naics_to_sector(
         metric_sum = sum(metric.values())
         log.info(
             f'industrial WW {category}: within-NAICS weights from '
-            f'DMR {metric_name} (year={year})'
+            f'DMR {metric_name} (year={dmr_year})'
         )
         for naics in naics_list:
             share = metric[naics] / metric_sum
@@ -562,7 +564,7 @@ def industrial_ww_naics_to_sector(
                     'LocationSystem': 'FIPS',
                     'SectorProducedBy': naics,
                     'SectorConsumedBy': np.nan,
-                    'MetaSources': f'{annex_fba};DMR_{year}_{metric_name}',
+                    'MetaSources': f'{annex_fba};DMR_{dmr_year}_{metric_name}',
                     'SectorSourceName': f'NAICS_{target_schema_year}_Code',
                 }
             )
