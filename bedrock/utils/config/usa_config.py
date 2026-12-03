@@ -431,8 +431,12 @@ class USAConfig(BaseModel):
     # Hold pet food into veterinary services (311111 x 541940) at the 2017 Use
     # cell scaled by vet gross output through interior fit and GRAS. The cell is
     # carried every year; EC moves 541940 GO only ~5-6%, so the A sawtooth is
-    # thin-row residual placement, not a GO hold (#1334). OFF until smoke +
-    # MUT / balanced SUT rebuild. See nowcast_intermediate.pin_vet_pet_food_cell.
+    # thin-row residual placement, not a GO hold (#1334). Left off: when the
+    # 311111 row target (T016 - sum Y) is non-positive the pin writes and holds
+    # $0 (2021-22 under enable rebuild v1.0.0_3a9300d); where the target is
+    # positive the capped cell matches unpinned balancing. Revisit after the
+    # consumer-row final-demand / row-target problem is fixed. See
+    # nowcast_intermediate.pin_vet_pet_food_cell / vet_pet_food_use_cell (#1336).
     pin_vet_pet_food_cell: bool = False  # DRI: bl-young
     # Hold electricity, utility gas, refined petroleum, coal and oil and gas
     # extraction at theta = 1 in the Step 3 price carry instead of at the

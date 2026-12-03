@@ -475,7 +475,6 @@ def test_v1_0_yearly_yamls_load(year: int) -> None:
         'split_battery_family_on_aies',
         'hold_pharma_family_on_bea',
         'pin_motorcycle_own_use',
-        'pin_vet_pet_food_cell',
     }
     assert all(getattr(cfg, flag) for flag in rebuild_flags)
 
