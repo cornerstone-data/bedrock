@@ -466,11 +466,10 @@ def industrial_ww_naics_to_sector(
 
     ``full_name`` is the UMD annex FBA (e.g. ``UMD_GHGIA_T_A5_19_S12``). Category
     → NAICS targets come from ``activity_to_sector_mapping`` rows whose ``Table``
-    lists that annex. Within-category shares use the first of GHGRP subpart II
-    CH4, DMR COD, DMR BOD5 where ≥2 target NAICS each have ≥2 reporting
-    facilities; otherwise equal.
+    lists that annex. Within-category shares use a fixed source per category
+    (GHGRP subpart II CH4 or DMR COD); categories not listed split equally.
     Method YAML supplies ``inventory_dict`` (``GHGRP`` and ``DMR`` years),
-    ``cod_flow_names`` and ``bod5_flow_names``. Weights only — UMD annex
+    ``cod_flow_names``. Weights only — UMD annex
     amounts stay the inventory levels.
     """
     _ = _kwargs
@@ -479,6 +478,14 @@ def industrial_ww_naics_to_sector(
     inventory_dict: InventoryDict = config['inventory_dict']
     ghgrp_year = int(inventory_dict['GHGRP'])
     dmr_year = int(inventory_dict['DMR'])
+    # Sources fixed to the 2024 FBS choice (first of GHGRP II, DMR COD, DMR BOD5
+    # with >=2 NAICS of >=2 facilities) so every year uses the same source;
+    # per-year coverage would otherwise switch Pulp & Paper between sources.
+    weight_source = {
+        'Meat & Poultry': f'GHGRP_{ghgrp_year}_II',
+        'Pulp & Paper': f'DMR_{dmr_year}_COD',
+        'Ethanol Refineries': f'GHGRP_{ghgrp_year}_II',
+    }
     annex_fba = full_name
     target_schema_year = int(config['target_schema_year'])
     mapping = get_activitytosector_mapping(
@@ -511,23 +518,21 @@ def industrial_ww_naics_to_sector(
     if annex.empty:
         raise ValueError(f'{annex_fba} {year}: no positive industry rows')
 
-    metric_order = (
-        f'GHGRP_{ghgrp_year}_II',
-        f'DMR_{dmr_year}_COD',
-        f'DMR_{dmr_year}_BOD5',
-    )
     loads_frames = []
     for inventory, inventory_year, stewiformat, key_column, metric_by_key in (
-        ('GHGRP', ghgrp_year, 'flowbyprocess', 'Process', {'II': metric_order[0]}),
+        (
+            'GHGRP',
+            ghgrp_year,
+            'flowbyprocess',
+            'Process',
+            {'II': f'GHGRP_{ghgrp_year}_II'},
+        ),
         (
             'DMR',
             dmr_year,
             'flowbyfacility',
             'FlowName',
-            {
-                **{name: metric_order[1] for name in config['cod_flow_names']},
-                **{name: metric_order[2] for name in config['bod5_flow_names']},
-            },
+            {name: f'DMR_{dmr_year}_COD' for name in config['cod_flow_names']},
         ),
     ):
         flows = stewi.getInventory(
@@ -559,13 +564,11 @@ def industrial_ww_naics_to_sector(
             .dropna(subset=['Metric'])
             .loc[
                 lambda x: x['FlowAmount'] > 0,
-                ['Metric', 'NAICS6', 'FacilityID', 'FlowAmount'],
+                ['Metric', 'NAICS6', 'FlowAmount'],
             ]
         )
     loads_by_metric = (
-        pd.concat(loads_frames)
-        .groupby(['Metric', 'NAICS6'])
-        .agg(FlowAmount=('FlowAmount', 'sum'), Facilities=('FacilityID', 'nunique'))
+        pd.concat(loads_frames).groupby(['Metric', 'NAICS6'])['FlowAmount'].sum()
     )
 
     rows: list[dict[str, object]] = []
@@ -574,23 +577,15 @@ def industrial_ww_naics_to_sector(
         if cat_rows.empty:
             continue
         cat_total = float(cat_rows['FlowAmount'].sum())
-        metric = {n: 1.0 for n in naics_list}
-        metric_name = 'equal'
-        for name in metric_order:
-            loads = {
-                n: float(loads_by_metric['FlowAmount'].get((name, n), 0.0))
-                for n in naics_list
-            }
-            # A NAICS counts only with >=2 reporting facilities (one plant is
-            # not a sector signal); counted NAICS still need >=2 per category.
-            covered = sum(
-                1
-                for n in naics_list
-                if loads_by_metric['Facilities'].get((name, n), 0) >= 2
+        metric_name = weight_source.get(category, 'equal')
+        metric = {
+            n: (
+                1.0
+                if metric_name == 'equal'
+                else float(loads_by_metric.get((metric_name, n), 0.0))
             )
-            if covered >= 2:
-                metric, metric_name = loads, name
-                break
+            for n in naics_list
+        }
         metric_sum = sum(metric.values())
         log.info(f'industrial WW {category}: within-NAICS weights from {metric_name}')
         for naics in naics_list:
