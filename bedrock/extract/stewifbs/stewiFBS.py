@@ -462,17 +462,23 @@ def industrial_ww_naics_to_sector(
     external_config_path: str | None = None,
     **_kwargs: Any,
 ) -> FlowBySector:
-    """UMD industrial WW annex category totals × GHGRP subpart II NAICS weights.
+    """UMD industrial WW annex category totals × within-category NAICS weights.
 
     ``full_name`` is the UMD annex FBA (e.g. ``UMD_GHGIA_T_A5_19_S12``). Category
     → NAICS targets come from ``activity_to_sector_mapping`` rows whose ``Table``
-    lists that annex. Within-category shares use stewi GHGRP ``flowbyprocess``
-    subpart II CH4 kg when ≥2 target NAICS have positive II; otherwise equal.
-    Subpart II is weights only — UMD annex amounts stay the inventory levels.
+    lists that annex. Within-category shares use the first of GHGRP subpart II
+    CH4, DMR COD, DMR BOD5 where ≥2 target NAICS each have ≥2 reporting
+    facilities; otherwise equal.
+    Method YAML supplies ``inventory_dict`` (``GHGRP`` and ``DMR`` years),
+    ``cod_flow_names`` and ``bod5_flow_names``. Weights only — UMD annex
+    amounts stay the inventory levels.
     """
     _ = _kwargs
     config = dict(config)
     year = int(config['year'])
+    inventory_dict: InventoryDict = config['inventory_dict']
+    ghgrp_year = int(inventory_dict['GHGRP'])
+    dmr_year = int(inventory_dict['DMR'])
     annex_fba = full_name
     target_schema_year = int(config['target_schema_year'])
     mapping = get_activitytosector_mapping(
@@ -505,24 +511,61 @@ def industrial_ww_naics_to_sector(
     if annex.empty:
         raise ValueError(f'{annex_fba} {year}: no positive industry rows')
 
-    flows = stewi.getInventory(
-        'GHGRP', year, stewiformat='flowbyprocess', download_if_missing=True
+    metric_order = (
+        f'GHGRP_{ghgrp_year}_II',
+        f'DMR_{dmr_year}_COD',
+        f'DMR_{dmr_year}_BOD5',
     )
-    facilities = stewi.getInventoryFacilities('GHGRP', year, download_if_missing=True)
-    if flows is None or flows.empty:
-        raise ValueError(f'GHGRP flowbyprocess not available for year {year}')
-    if facilities is None or facilities.empty:
-        raise ValueError(f'GHGRP facilities not available for year {year}')
-
-    fac = facilities[['FacilityID', 'NAICS']].drop_duplicates(subset=['FacilityID'])
-    fac = fac.assign(
-        NAICS6=(fac['NAICS'].astype(str).str.replace(r'\.0$', '', regex=True).str[:6])
-    )
-    ghgrp_ii_by_naics = (
-        flows.loc[flows['Process'] == 'II']
-        .merge(fac, on='FacilityID', how='left')
-        .groupby('NAICS6')['FlowAmount']
-        .sum()
+    loads_frames = []
+    for inventory, inventory_year, stewiformat, key_column, metric_by_key in (
+        ('GHGRP', ghgrp_year, 'flowbyprocess', 'Process', {'II': metric_order[0]}),
+        (
+            'DMR',
+            dmr_year,
+            'flowbyfacility',
+            'FlowName',
+            {
+                **{name: metric_order[1] for name in config['cod_flow_names']},
+                **{name: metric_order[2] for name in config['bod5_flow_names']},
+            },
+        ),
+    ):
+        flows = stewi.getInventory(
+            inventory,
+            inventory_year,
+            stewiformat=stewiformat,
+            download_if_missing=True,
+        )
+        facilities = stewi.getInventoryFacilities(
+            inventory, inventory_year, download_if_missing=True
+        )
+        if flows is None or flows.empty:
+            raise ValueError(
+                f'{inventory} {stewiformat} not available for year {inventory_year}'
+            )
+        if facilities is None or facilities.empty:
+            raise ValueError(
+                f'{inventory} facilities not available for year {inventory_year}'
+            )
+        fac = facilities[['FacilityID', 'NAICS']].drop_duplicates(subset=['FacilityID'])
+        fac = fac.assign(
+            NAICS6=(
+                fac['NAICS'].astype(str).str.replace(r'\.0$', '', regex=True).str[:6]
+            )
+        )
+        loads_frames.append(
+            flows.merge(fac, on='FacilityID', how='left')
+            .assign(Metric=lambda x: x[key_column].astype(str).map(metric_by_key))
+            .dropna(subset=['Metric'])
+            .loc[
+                lambda x: x['FlowAmount'] > 0,
+                ['Metric', 'NAICS6', 'FacilityID', 'FlowAmount'],
+            ]
+        )
+    loads_by_metric = (
+        pd.concat(loads_frames)
+        .groupby(['Metric', 'NAICS6'])
+        .agg(FlowAmount=('FlowAmount', 'sum'), Facilities=('FacilityID', 'nunique'))
     )
 
     rows: list[dict[str, object]] = []
@@ -531,16 +574,25 @@ def industrial_ww_naics_to_sector(
         if cat_rows.empty:
             continue
         cat_total = float(cat_rows['FlowAmount'].sum())
-        loads = {n: float(ghgrp_ii_by_naics.get(n, 0.0)) for n in naics_list}
-        if sum(1 for v in loads.values() if v > 0) >= 2:
-            metric, metric_name = loads, 'II'
-        else:
-            metric, metric_name = {n: 1.0 for n in naics_list}, 'equal'
+        metric = {n: 1.0 for n in naics_list}
+        metric_name = 'equal'
+        for name in metric_order:
+            loads = {
+                n: float(loads_by_metric['FlowAmount'].get((name, n), 0.0))
+                for n in naics_list
+            }
+            # A NAICS counts only with >=2 reporting facilities (one plant is
+            # not a sector signal); counted NAICS still need >=2 per category.
+            covered = sum(
+                1
+                for n in naics_list
+                if loads_by_metric['Facilities'].get((name, n), 0) >= 2
+            )
+            if covered >= 2:
+                metric, metric_name = loads, name
+                break
         metric_sum = sum(metric.values())
-        log.info(
-            f'industrial WW {category}: within-NAICS weights from '
-            f'GHGRP {metric_name} (year={year})'
-        )
+        log.info(f'industrial WW {category}: within-NAICS weights from {metric_name}')
         for naics in naics_list:
             share = metric[naics] / metric_sum
             rows.append(
@@ -556,7 +608,7 @@ def industrial_ww_naics_to_sector(
                     'LocationSystem': 'FIPS',
                     'SectorProducedBy': naics,
                     'SectorConsumedBy': np.nan,
-                    'MetaSources': f'{annex_fba};GHGRP_{year}_{metric_name}',
+                    'MetaSources': f'{annex_fba};{metric_name}',
                     'SectorSourceName': f'NAICS_{target_schema_year}_Code',
                 }
             )
