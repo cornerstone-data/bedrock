@@ -5,13 +5,13 @@
 # (electric_output_on_retail_revenue), the accounting residual and the
 # EIA 2017 level, so electric output and its price carry stay on BEA. The
 # generation/delivery split (electricity_delivery_margin,
-# commercial_kwh_follow_intermediate_inputs) is off too. Needs its own
-# MUT built under these flags (scripts/rebuild_nowcast_year.py --family
-# no_electricity_changes); until then nowcast_mut_vintage below is the
-# v1.0 build, which has the output changes in it.
+# commercial_kwh_follow_intermediate_inputs) is off too. For the Electricity
+# Correction paper. MUT and GHG FBS are v1.0.0_b9e6e04, built under these
+# configs (scripts/rebuild_nowcast_year.py --family no_electricity_changes,
+# rebuild_nowcast run 47357321085); everything else as below.
 #
 # Same methodology as 2026_usa_cornerstone_v1_0 for year 2021.
-# nowcast_mut_vintage v1.0.0_c7000c3 is the 2017-2024 rebuild on tip c7000c3
+# The v1.0 MUT, v1.0.0_c7000c3, is the 2017-2024 rebuild on tip c7000c3
 # with Use-swing battery/pharma/motorcycle on and vet pet-food off (#1351),
 # Cornerstone GHG industrial wastewater attribution (#1349), plus the prior
 # v1.0 MUT flag set (#1249 / #1303 / #1305 / #1306 / #1076 / #1334 / #1339).
@@ -32,7 +32,7 @@ iot_before_or_after_redefinition: after
 # Data selection
 #####
 usa_detail_io_source: nowcast
-nowcast_mut_vintage: 'v1.0.0_c7000c3'
+nowcast_mut_vintage: 'v1.0.0_b9e6e04'
 usa_base_io_data_year: 2021
 usa_ghg_data_year: 2021
 bea_price_index_vintage: '2026Q2'
@@ -40,7 +40,7 @@ bea_price_index_vintage: '2026Q2'
 #####
 # Methodology selection
 #####
-cornerstone_ghg_fbs_filename: GHG_national_Cornerstone_2021_v1.0.0_c7000c3.parquet
+cornerstone_ghg_fbs_filename: GHG_national_Cornerstone_2021_v1.0.0_b9e6e04.parquet
 apply_io_year_adjustments: False
 implement_waste_disaggregation: True
 waste_weights_year: match_io
