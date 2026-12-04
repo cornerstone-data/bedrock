@@ -2,6 +2,6 @@
   "method": "GHG_national_Cornerstone_2024",
   "usa_config": "2026_usa_cornerstone_v1_0",
   "gcs_sub_bucket": "transform/output_data",
-  "filename": "GHG_national_Cornerstone_2024_v1.0.0_3a9300d.parquet",
-  "sha256": "dc9334dc8db53000fa5684a04ded3d3088d3cf8699d3b9b1a5cd27ce07ce7ea4"
+  "filename": "GHG_national_Cornerstone_2024_v1.0.0_c7000c3.parquet",
+  "sha256": "9d2b9d33e3694fb4cede1f1964edf6ac675648c7d00299c03b2a3fd0018bf959"
 }
