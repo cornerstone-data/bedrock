@@ -749,9 +749,8 @@ def ghg_parse(
                 df = df[~df['FlowName'].str.contains('Total')]
                 df.loc[:, 'ActivityProducedBy'] = meta.get('activity')
 
-            elif table_name in ['4-16', '4-124', 'A-247', 'A-249', 'A-251', 'A-253']:
-                # Remove notes from activity names (the wastewater annex
-                # tables carry system letters, e.g. "Meat & Poultry (B, H)")
+            elif table_name in ['4-16', '4-124']:
+                # Remove notes from activity names
                 for index, row in df.iterrows():
                     apb_value = strip_char(row['ActivityProducedBy'].split('(')[0])
                     df.loc[index, 'ActivityProducedBy'] = apb_value  # type: ignore[index]

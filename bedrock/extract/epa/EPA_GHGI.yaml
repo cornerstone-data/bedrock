@@ -425,32 +425,3 @@ Annex:
         "compartment": "air"
         "flow": "HFCs"
         "desc": "Table A-90: HFC Emissions from Transportation Sources (MMT CO2 Eq.)"
-
-      # Wastewater by system and by sector. Read from the full 2023 release
-      # (PINNED_2023_ANNEX_TABLES); used only to share UMD Table 7-5 rows,
-      # which UMD does not split: domestic treatment into septic systems
-      # (households) vs centralized, and industrial across industries.
-      "A-247":
-        "class": "Chemicals"
-        "unit": "MMT CO2e"
-        "compartment": "air"
-        "flow": "CH4"
-        "desc": "Table A-247: Domestic Wastewater CH4 Emissions from Septic and Centralized Systems (MMT CO2 Eq. and Percent)"
-      "A-251":
-        "class": "Chemicals"
-        "unit": "MMT CO2e"
-        "compartment": "air"
-        "flow": "N2O"
-        "desc": "Table A-251: Domestic Wastewater N2O Emissions from Septic and Centralized Systems (MMT CO2 Eq. and Percent)"
-      "A-249":
-        "class": "Chemicals"
-        "unit": "MMT CO2e"
-        "compartment": "air"
-        "flow": "CH4"
-        "desc": "Table A-249: Industrial Wastewater CH4 Emissions by Sector (MMT CO2 Eq. and Percent)"
-      "A-253":
-        "class": "Chemicals"
-        "unit": "MMT CO2e"
-        "compartment": "air"
-        "flow": "N2O"
-        "desc": "Table A-253: Total Industrial Wastewater N2O Emissions by Sector (MMT CO2 Eq. and Percent)"

@@ -40,23 +40,8 @@ def _get_epa_table_name_to_table_number_map() -> (
         raise ValueError(f"Unsupported EPA GHG data year: {year}")
 
 
-#: Annex tables read from the full 2023 release (1990-2023 inventory,
-#: EPA 2025) whatever ``usa_ghg_data_year`` is: they are not in the 2023
-#: Selected_Tables set, and table numbers differ in the 2022 release.
-#: Domestic wastewater CH4 (A-247) and N2O (A-251) by system (septic vs
-#: centralized); industrial wastewater CH4 (A-249) and N2O (A-253) by sector.
-#: All MMT CO2 Eq.
-PINNED_2023_ANNEX_TABLES = frozenset({"A-247", "A-249", "A-251", "A-253"})
-
-
 def _get_gcs_epa_dir_for_table(tbl_name: TBL_NUMBERS) -> str:
     """Get GCS EPA directories based on config year"""
-    if tbl_name in PINNED_2023_ANNEX_TABLES:
-        return posixpath.join(
-            gcs_extract_input_path("EPA_GHGI", 2023),
-            "EPA_GHGI_2023_Annex_Tables",
-            f"Table {tbl_name}.csv",
-        )
     year = _get_epa_data_year()
     section = tbl_name.split("-")[0]
     base = gcs_extract_input_path("EPA_GHGI", year)
