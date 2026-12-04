@@ -134,7 +134,15 @@ v1_0_0_pre_bad59cf = (
 # (#1318 / #1210) and Use blend (#1329), US final demand from the nowcast year
 # (#1328), and the live pin to MUT/Energy/GHG v1.0.0_bad59cf (#1332). Snapshot
 # cut on #1332 merge commit f7ffe6ffe.
-v1_0_0 = "f7ffe6ffe08416c8d366ad0ad70e305be8426e96"  # config: 2026_usa_cornerstone_v1_0; matches .SNAPSHOT_KEY
+v1_0_0_pre_c7000c3 = (
+    "f7ffe6ffe08416c8d366ad0ad70e305be8426e96"  # config: 2026_usa_cornerstone_v1_0
+)
+
+# Output change: live pin to MUT/Energy/GHG rebuild v1.0.0_c7000c3 (#1352):
+# vet pet-food Use pin off (#1351), industrial wastewater attribution in the
+# Cornerstone GHG methods (#1349), biogenic CH4 CO2e at AR6 non-fossil GWP 27.
+# Snapshot cut on #1352 merge commit ee5c8c83.
+v1_0_0 = "ee5c8c834b2adc833f915414879cf262eecee0ce"  # config: 2026_usa_cornerstone_v1_0; matches .SNAPSHOT_KEY
 
 # Intermediate snapshot SHAs (atomic configs, test fixtures — not release labels)
 TEST_config_default = (
@@ -162,6 +170,7 @@ EF_DOLLAR_YEAR_BY_SNAPSHOT_KEY: dict[str, int] = {
     v1_0_0_pre_406: 2024,
     v1_0_0_pre_2b1164f: 2024,
     v1_0_0_pre_bad59cf: 2024,
+    v1_0_0_pre_c7000c3: 2024,
     v1_0_0: 2024,
     TEST_config_default: 2023,
     TEST_fbs_schema: 2023,
