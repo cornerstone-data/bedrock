@@ -4,12 +4,12 @@
   "usa_config": "2026_usa_cornerstone_v1_0",
   "tables": {
     "use": {
-      "filename": "Balanced_Detail_Use_SUT_2024_v1.0.0_3a9300d.parquet",
-      "sha256": "6d88a1ec7b137074308218f71f55eba273e893609fb0b27ad84edad1a2e36a0d"
+      "filename": "Balanced_Detail_Use_SUT_2024_v1.0.0_c7000c3.parquet",
+      "sha256": "8ffcfd86c7d9de3d1e8ddfd7cbdc7a2a20473905517e963fc25f550bc9553312"
     },
     "supply": {
-      "filename": "Balanced_Detail_Supply_2024_v1.0.0_3a9300d.parquet",
-      "sha256": "9b6c75638542572899a9c01f37e241ad16ae886c14623520d509e8ed30fe1904"
+      "filename": "Balanced_Detail_Supply_2024_v1.0.0_c7000c3.parquet",
+      "sha256": "f3ae247f8d00fd1bc3b66b8f290f17ae5ec26f4a1986fc4e3dc7d5f1dd8395e7"
     }
   }
 }

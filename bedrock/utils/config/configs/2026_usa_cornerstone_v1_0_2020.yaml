@@ -1,9 +1,10 @@
 # Cornerstone 2026 model - v1.0, calendar year 2020.
 #
 # Same methodology as 2026_usa_cornerstone_v1_0 for year 2020.
-# nowcast_mut_vintage v1.0.0_3a9300d is the 2017-2024 rebuild on enable tip
-# 3a9300d with Use-swing flags on (#1076 / #1334 / #1339) plus the prior v1.0
-# MUT flag set (#1249 / #1303 / #1305 / #1306).
+# nowcast_mut_vintage v1.0.0_c7000c3 is the 2017-2024 rebuild on tip c7000c3
+# with Use-swing battery/pharma/motorcycle on and vet pet-food off (#1351),
+# Cornerstone GHG industrial wastewater attribution (#1349), plus the prior
+# v1.0 MUT flag set (#1249 / #1303 / #1305 / #1306 / #1076 / #1334 / #1339).
 # bea_price_index_vintage 2026Q2 is the index those tables were built with. The
 # GHG loader returns GHG_national_Cornerstone_2020.
 # cornerstone_ghg_fbs_filename names the GCS object loaded for E. When
@@ -21,7 +22,7 @@ iot_before_or_after_redefinition: after
 # Data selection
 #####
 usa_detail_io_source: nowcast
-nowcast_mut_vintage: 'v1.0.0_3a9300d'
+nowcast_mut_vintage: 'v1.0.0_c7000c3'
 usa_base_io_data_year: 2020
 usa_ghg_data_year: 2020
 bea_price_index_vintage: '2026Q2'
@@ -29,7 +30,7 @@ bea_price_index_vintage: '2026Q2'
 #####
 # Methodology selection
 #####
-cornerstone_ghg_fbs_filename: GHG_national_Cornerstone_2020_v1.0.0_3a9300d.parquet
+cornerstone_ghg_fbs_filename: GHG_national_Cornerstone_2020_v1.0.0_c7000c3.parquet
 apply_io_year_adjustments: False
 implement_waste_disaggregation: True
 waste_weights_year: match_io
