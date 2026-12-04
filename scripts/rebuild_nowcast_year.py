@@ -21,6 +21,10 @@ Nothing is uploaded either; the job keeps the outputs as a workflow artifact.
 Steps 5-7 run under ``2026_usa_cornerstone_v1_0``, then the year's Energy and
 GHG FBS under ``2026_usa_cornerstone_v1_0_<year>``, with
 ``nowcast_mut_vintage`` pointed at the tables this run just built.
+``--family <suffix>`` builds a variant family instead, from
+``2026_usa_cornerstone_v1_0_<suffix>`` and
+``2026_usa_cornerstone_v1_0_<year>_<suffix>``. The build label is still
+``v1.0.0_<hash>``, so build a variant at a commit no v1.0 build uses.
 """
 
 from __future__ import annotations
@@ -37,8 +41,10 @@ REPO = Path(__file__).resolve().parents[1]
 EXTRACT = REPO / 'bedrock' / 'extract' / 'output_data'
 TRANSFORM = REPO / 'bedrock' / 'transform' / 'output_data'
 TRADE_INPUT = REPO / 'bedrock' / 'extract' / 'input_data' / 'Census_USATrade'
-SPAN_CONFIG = '2026_usa_cornerstone_v1_0.yaml'
-#: Every flag the rebuild tests; each must be on in the span config.
+FAMILY = '2026_usa_cornerstone_v1_0'
+SPAN_CONFIG = f'{FAMILY}.yaml'
+#: Every flag the rebuild tests; each must be on in the span config, except
+#: the ones a variant family turns off (FAMILY_OFF).
 FLAGS = (
     'electric_output_on_retail_revenue',
     'electricity_accounting_residual',
@@ -62,6 +68,17 @@ FLAGS = (
     'hold_pharma_family_on_bea',
     'pin_motorcycle_own_use',
 )
+#: Flags each variant family must have off.
+FAMILY_OFF = {
+    'no_electricity_changes': (
+        'rebase_utility_gross_output_on_eia',
+        'electric_output_on_retail_revenue',
+        'electricity_accounting_residual',
+        'electric_output_on_eia_level',
+        'electricity_delivery_margin',
+        'commercial_kwh_follow_intermediate_inputs',
+    ),
+}
 AFTER_MUT = 'Nowcast_Detail_Use_AfterRedef'
 GHG_METHODS = (
     'Energy_manufacturing_national_nowcast_{y}',
@@ -109,14 +126,19 @@ def built_here(directory: Path, prefix: str, tag: str) -> str:
     return path
 
 
-def check_flags() -> None:
+def check_flags(family: str | None) -> None:
     from bedrock.utils.config.usa_config import get_usa_config
 
     cfg = get_usa_config()
-    off = [f for f in FLAGS if getattr(cfg, f, None) is not True]
+    want_off = FAMILY_OFF.get(family, ()) if family else ()
+    want_on = [f for f in FLAGS if f not in want_off]
+    off = [f for f in want_on if getattr(cfg, f, None) is not True]
     if off:
         raise SystemExit(f'{SPAN_CONFIG}: flags not on: {off}')
-    log(f'{SPAN_CONFIG}: all {len(FLAGS)} flags on')
+    on = [f for f in want_off if getattr(cfg, f, None) is not False]
+    if on:
+        raise SystemExit(f'{SPAN_CONFIG}: flags not off: {on}')
+    log(f'{SPAN_CONFIG}: {len(want_on)} flags on, {len(want_off)} off')
 
 
 def check_trade_fba(year: int, tag: str) -> None:
@@ -217,8 +239,22 @@ def main() -> None:
         'need every year\'s tables first (manufacturing energy for 2023 is '
         'MECS 2022 shared out on the 2022 Use table)',
     )
+    parser.add_argument(
+        '--family',
+        choices=sorted(FAMILY_OFF),
+        default=None,
+        help='variant config family suffix; default is the v1.0 family',
+    )
     args = parser.parse_args()
     year = args.year
+    global SPAN_CONFIG
+    span = f'{FAMILY}_{args.family}' if args.family else FAMILY
+    year_config = (
+        f'{FAMILY}_{year}_{args.family}.yaml'
+        if args.family
+        else f'{FAMILY}_{year}.yaml'
+    )
+    SPAN_CONFIG = f'{span}.yaml'
 
     if subprocess.run(
         ['git', 'status', '--porcelain', '--untracked-files=no'],
@@ -232,7 +268,7 @@ def main() -> None:
     log(f'{year} {args.stage} at {tag}; build {mut}')
 
     if args.stage == 'ghg':
-        os.environ['USA_CONFIG_FILE'] = f'2026_usa_cornerstone_v1_0_{year}.yaml'
+        os.environ['USA_CONFIG_FILE'] = year_config
         from bedrock.utils.config import common
 
         common.download_fba_on_api_error = False
@@ -245,7 +281,7 @@ def main() -> None:
     from bedrock.utils.config import common
 
     common.download_fba_on_api_error = False
-    check_flags()
+    check_flags(args.family)
 
     # 2017 is the import and export anchor every later year is conditioned against.
     build_trade(sorted({2017, year}), tag)
