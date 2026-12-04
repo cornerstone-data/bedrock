@@ -1559,8 +1559,12 @@ def vet_pet_food_use_cell(year: int, *, row_target_usd: float | None = None) -> 
     Desired level is the 2017 cell scaled by veterinary-services GO. That path
     alone can exceed the pet-food intermediate row (``T016 − ΣY``) in later
     years, so the dollar write is ``min(go_scaled, share_2017 * row_target)``.
-    ``row_target_usd`` defaults to :func:`~.nowcast_interior_fit.interior_row_targets`
-    for ``311111``; tests pass it explicitly.
+    A non-positive row target clamps to ``0``; with the hold mask that freezes
+    the cell through balancing (2021-22 under ``v1.0.0_3a9300d``). Live v1.0
+    leaves ``pin_vet_pet_food_cell`` off until the row-target root cause is
+    fixed (#1336). ``row_target_usd`` defaults to
+    :func:`~.nowcast_interior_fit.interior_row_targets` for ``311111``; tests
+    pass it explicitly.
     """
     go_scaled = _benchmark_cell_scaled_by_buyer_go(
         VET_PET_FOOD_COMMODITY, VET_INDUSTRY, year
