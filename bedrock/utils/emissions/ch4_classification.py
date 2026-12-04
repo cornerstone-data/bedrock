@@ -45,6 +45,14 @@ _NATIONAL_TOTALS_STEM = re.compile(r'(?:^|_)T_2_(?:1|S1)$')
 #          paths; any CH4 there inherits non-fossil GWP
 # Typical MetaSources suffixes: ``.animals``, ``.direct`` (ignored).
 _AG_CHAPTER_STEM = re.compile(r'_T_5_')
+
+# Wastewater (UMD Table 7-5): all CH4 is biogenic, on the water utility
+# (centralized), on households (septic systems, F01000) and on the
+# industries that treat their own wastewater
+# (industrial_ch4: meat and poultry, pulp and paper, fruit and vegetables,
+# ethanol, breweries, refineries). UMD numbering only -- EPA's T_7_5 is a
+# landfill uncertainty table.
+_WASTEWATER_STEM = re.compile(r'^UMD_GHGIA_T_7_5$')
 _BIOGENIC_SECTOR = re.compile(r'^(1|562|2213)')
 
 
@@ -61,8 +69,9 @@ def ch4_non_fossil_mask(
     stem = meta_sources.astype(str).map(inventory_table_stem)
     is_ag = stem.str.contains(_AG_CHAPTER_STEM.pattern, regex=True, na=False)
     is_national = stem.str.contains(_NATIONAL_TOTALS_STEM.pattern, regex=True, na=False)
+    is_wastewater = stem.str.match(_WASTEWATER_STEM.pattern, na=False)
     sector_ok = sector.astype(str).str.match(_BIOGENIC_SECTOR.pattern, na=False)
-    return is_ag | (is_national & sector_ok)
+    return is_ag | is_wastewater | (is_national & sector_ok)
 
 
 def apply_ch4_non_fossil_flowable(

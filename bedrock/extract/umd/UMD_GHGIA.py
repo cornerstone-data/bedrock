@@ -55,8 +55,15 @@ ANNEX_HEADERS = [
     'Emissions from Energy Use (MMT CO2 Eq.)',
 ]
 
-# Annex 5 energy tables (Annexes_v1): Table A5.1-5 and A5.1-S1 through A5.1-S34
+# Annex 5 energy tables: Table A5.1-5 and A5.1-S1 through A5.1-S34
 ANNEX_ENERGY_TABLES = ['A5-1-5'] + [f'A5-1-S{i}' for i in range(1, 35)]
+# Wastewater annex share tables: Table A-5.19-S*.csv (hyphen after A)
+ANNEX_WASTEWATER_SHARE_TABLES = [
+    'A5-19-S10',
+    'A5-19-S12',
+    'A5-19-S14',
+    'A5-19-S16',
+]
 
 # UMD tables that use a two-row CSV header (Annex A-style per UMD_GHGIA.yaml).
 UMD_TWO_ROW_HEADER_TABLES = frozenset([*ANNEX_ENERGY_TABLES])
@@ -217,12 +224,16 @@ def _load_umd_ghgia_table(
     if annex_match:
         annex_num = annex_match.group(1)
         rest = table[len(f'A{annex_num}-') :]
-        # Annex 3 CSVs use hyphens (Table A3-5.csv); Annex 5 uses dots (Table A5.1-S1.csv).
-        csv_label = (
-            f'A{annex_num}-{rest}' if annex_num == '3' else f'A{annex_num}.{rest}'
-        )
+        # Annex 3: Table A3-5.csv. Annex 5 energy: Table A5.1-S1.csv.
+        # Annex 5.19 wastewater: Table A-5.19-S12.csv (hyphen after A).
+        if annex_num == '3':
+            csv_label = f'A{annex_num}-{rest}'
+        elif rest.startswith('19-'):
+            csv_label = f'A-{annex_num}.{rest}'
+        else:
+            csv_label = f'A{annex_num}.{rest}'
         rel = posixpath.join(
-            'Annexes_v1',
+            'Annexes_v2_09282026',
             annex_folder or f'Annex {annex_num}',
             f'Table {csv_label}.csv',
         )
@@ -430,6 +441,10 @@ def strip_char(text: str) -> str:
         'Naphtha (<401Â° F)': 'Naphtha (<401° F)',
         'Other Oil (>401Â° F)': 'Other Oil (>401° F)',
         'Geothermala': 'Geothermal',
+        'Treatmenta': 'Treatment',  # UMD 7-5
+        'Treatmentb': 'Treatment',  # UMD 7-5
+        'Effluenta': 'Effluent',  # UMD 7-5
+        'Effluentb': 'Effluent',  # UMD 7-5
     }
     text = re.sub(r'\^\{[a-zA-Z]\}', '', text)
 
@@ -907,9 +922,8 @@ def umd_ghgia_parse(
                 df = df[~df['FlowName'].str.contains('Total')]
                 df.loc[:, 'ActivityProducedBy'] = meta.get('activity')
 
-            elif table_name in ['4-16']:  # TODO: EPA code, update for umd?
-                # TODO: 4-16 not in UMD_GHGIA.yaml; confirm drop or map if this branch runs.
-                # Remove notes from activity names (GHGI 4-124 → UMD 4-60).
+            elif table_name in ['4-16'] + ANNEX_WASTEWATER_SHARE_TABLES:
+                # Strip footnote letters, e.g. "Meat & Poultry (B, H)" / "Septic Systems (A)".
                 for index, row in df.iterrows():
                     apb_value = strip_char(row['ActivityProducedBy'].split('(')[0])
                     df.loc[index, 'ActivityProducedBy'] = apb_value  # type: ignore[index]

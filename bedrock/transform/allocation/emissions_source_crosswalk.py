@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from bedrock.utils.emissions.ch4_classification import ch4_non_fossil_mask
 from bedrock.utils.emissions.gwp import GWP100_AR5_FULL, GWP100_AR6_FULL
 
 DATA_DIR = Path(__file__).resolve().parent / 'data'
@@ -158,9 +159,20 @@ def tag_fbs_rows(fbs: pd.DataFrame, crosswalk: pd.DataFrame) -> pd.DataFrame:
 
 
 def add_co2e_columns(fbs: pd.DataFrame) -> pd.DataFrame:
-    """Add ``kg``, ``co2e_ar5``, ``co2e_ar6`` from ``FlowAmount`` / ``Unit`` / ``Flowable``."""
+    """Add ``kg``, ``co2e_ar5``, ``co2e_ar6`` from ``FlowAmount`` / ``Unit`` / ``Flowable``.
+
+    Biogenic CH4 (table family + sector, see ``ch4_classification``) takes the
+    AR6 non-fossil GWP; ``Flowable`` keeps its label so exported gas names do
+    not change. AR5 has one CH4 GWP.
+    """
     gwp_key = fbs['Flowable'].map(lambda f: _FLOWABLE_GWP_KEY.get(f, f))
-    ar5 = gwp_key.map(lambda k: GWP100_AR5_FULL.get(k, 1.0))
+    if {'MetaSources', 'SectorProducedBy'} <= set(fbs.columns):
+        biogenic = (gwp_key == 'CH4_fossil') & ch4_non_fossil_mask(
+            fbs['MetaSources'], fbs['SectorProducedBy']
+        )
+        gwp_key = gwp_key.mask(biogenic, 'CH4_non_fossil')
+    ar5_key = gwp_key.replace({'CH4_fossil': 'CH4', 'CH4_non_fossil': 'CH4'})
+    ar5 = ar5_key.map(lambda k: GWP100_AR5_FULL.get(k, 1.0))
     ar6 = gwp_key.map(lambda k: GWP100_AR6_FULL.get(k, 1.0))
     is_kg = fbs['Unit'] == 'kg'
     out = fbs.copy()

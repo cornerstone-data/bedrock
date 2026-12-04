@@ -10,6 +10,7 @@ data_format FBS_outside_flowsa with the function specified in FBS_datapull_fxn
 
 from __future__ import annotations
 
+import functools
 import sys
 from pathlib import Path
 from typing import Any
@@ -24,7 +25,10 @@ from stewicombo.globals import addChemicalMatches, compile_metadata, set_stewico
 
 from bedrock.extract.flowbyactivity import FlowByActivity
 from bedrock.extract.stewifbs.facility_combustion import build_facility_combustion
-from bedrock.transform.flowbyfunctions import assign_fips_location_system
+from bedrock.transform.flowbyfunctions import (
+    assign_fips_location_system,
+    load_fba_w_standardized_units,
+)
 from bedrock.transform.flowbysector import FlowBySector
 from bedrock.utils.config.settings import process_adjustmentpath
 from bedrock.utils.logging.flowsa_log import log
@@ -448,6 +452,191 @@ def facility_combustion_to_sector(
     )
     fbs = FlowBySector(
         facility, full_name=full_name, config=config, convert_df_to_flowby=True
+    )
+    fbs.config.update({'data_format': 'FBS'})
+    return fbs
+
+
+# Within-category weight source per UMD industrial wastewater category.
+# Chosen on the 2024 FBS (first of GHGRP subpart II, DMR COD, DMR BOD5 with
+# >=2 target NAICS of >=2 facilities each); categories not listed split
+# equally. Fixed so every year uses the same source.
+INDUSTRIAL_WW_WEIGHT_SOURCE = {
+    'Meat & Poultry': 'GHGRP_II',
+    'Pulp & Paper': 'DMR_COD',
+    'Ethanol Refineries': 'GHGRP_II',
+}
+_WEIGHT_INVENTORY = {'GHGRP_II': 'GHGRP', 'DMR_COD': 'DMR'}
+
+
+@functools.cache
+def _industrial_ww_loads(
+    inventory: str, inventory_year: int, cod_flow_names: tuple[str, ...]
+) -> pd.Series:
+    """Positive load by (Metric, NAICS6) for one inventory year.
+
+    GHGRP: subpart II CH4 (``GHGRP_II``). DMR: COD (``DMR_COD``).
+    """
+    if inventory == 'GHGRP':
+        stewiformat, key_column = 'flowbyprocess', 'Process'
+        metric_by_key = {'II': 'GHGRP_II'}
+    else:
+        stewiformat, key_column = 'flowbyfacility', 'FlowName'
+        metric_by_key = {name: 'DMR_COD' for name in cod_flow_names}
+    flows = stewi.getInventory(
+        inventory, inventory_year, stewiformat=stewiformat, download_if_missing=True
+    )
+    facilities = stewi.getInventoryFacilities(
+        inventory, inventory_year, download_if_missing=True
+    )
+    if flows is None or flows.empty:
+        raise ValueError(
+            f'{inventory} {stewiformat} not available for {inventory_year}'
+        )
+    if facilities is None or facilities.empty:
+        raise ValueError(f'{inventory} facilities not available for {inventory_year}')
+    fac = facilities[['FacilityID', 'NAICS']].drop_duplicates(subset=['FacilityID'])
+    fac = fac.assign(
+        NAICS6=fac['NAICS'].astype(str).str.replace(r'\.0$', '', regex=True).str[:6]
+    )
+    loads = (
+        flows.merge(fac, on='FacilityID', how='left')
+        .assign(Metric=lambda x: x[key_column].astype(str).map(metric_by_key))
+        .dropna(subset=['Metric'])
+        .loc[lambda x: x['FlowAmount'] > 0]
+    )
+    return loads.groupby(['Metric', 'NAICS6'])['FlowAmount'].sum()
+
+
+def industrial_ww_weights(
+    category_naics: dict[str, tuple[str, ...]],
+    weight_years: dict[str, list[int]],
+    cod_flow_names: tuple[str, ...],
+) -> dict[str, dict[str, float]]:
+    """Within-category NAICS shares: the mean of each year's shares.
+
+    One set of shares serves every FBS year, so changes in who reports (e.g.
+    ethanol subpart II reporters fell from 41 to 6 over 2017-2024) do not
+    move emissions between sectors from year to year. Years in which no
+    target NAICS reports are skipped.
+    """
+    weights: dict[str, dict[str, float]] = {}
+    for category, naics_list in category_naics.items():
+        metric_name = INDUSTRIAL_WW_WEIGHT_SOURCE.get(category, 'equal')
+        if metric_name == 'equal':
+            weights[category] = {n: 1 / len(naics_list) for n in naics_list}
+            continue
+        inventory = _WEIGHT_INVENTORY[metric_name]
+        annual = []
+        for inventory_year in weight_years[inventory]:
+            loads = _industrial_ww_loads(inventory, int(inventory_year), cod_flow_names)
+            metric = {n: float(loads.get((metric_name, n), 0.0)) for n in naics_list}
+            total = sum(metric.values())
+            if total > 0:
+                annual.append({n: v / total for n, v in metric.items()})
+        if not annual:
+            raise ValueError(f'industrial WW {category}: no {metric_name} loads')
+        weights[category] = {
+            n: sum(a[n] for a in annual) / len(annual) for n in naics_list
+        }
+        log.info(
+            f'industrial WW {category}: {metric_name} shares, mean of '
+            f'{len(annual)} years: '
+            + ', '.join(f'{n} {s:.1%}' for n, s in weights[category].items())
+        )
+    return weights
+
+
+def industrial_ww_naics_to_sector(
+    config: dict[str, Any],
+    full_name: str,
+    external_config_path: str | None = None,
+    **_kwargs: Any,
+) -> FlowBySector:
+    """UMD industrial WW annex category totals x within-category NAICS weights.
+
+    ``full_name`` is the UMD annex FBA (e.g. ``UMD_GHGIA_T_A5_19_S12``). Category
+    -> NAICS targets come from ``activity_to_sector_mapping`` rows whose ``Table``
+    lists that annex. Within-category shares come from
+    :func:`industrial_ww_weights` (source per :data:`INDUSTRIAL_WW_WEIGHT_SOURCE`,
+    averaged over the method YAML's ``weight_years``). Weights only -- UMD annex
+    amounts stay the inventory levels.
+    """
+    _ = _kwargs
+    config = dict(config)
+    year = int(config['year'])
+    annex_fba = full_name
+    target_schema_year = int(config['target_schema_year'])
+    mapping = get_activitytosector_mapping(
+        config['activity_to_sector_mapping'], external_config_path
+    )
+    annex_map = mapping.loc[
+        mapping['Table']
+        .astype(str)
+        .str.split(',')
+        .apply(lambda tables: annex_fba in [t.strip() for t in tables])
+    ]
+    if annex_map.empty:
+        raise ValueError(
+            f'{config["activity_to_sector_mapping"]}: no rows for table {annex_fba}'
+        )
+    category_naics = {
+        str(activity): tuple(str(sector) for sector in group['Sector'].tolist())
+        for activity, group in annex_map.groupby('Activity', sort=False)
+    }
+
+    annex = load_fba_w_standardized_units(
+        datasource=annex_fba,
+        year=year,
+        download_FBA_if_missing=True,
+    )
+    annex = annex.loc[
+        annex['ActivityProducedBy'].astype(str).isin(category_naics)
+        & (annex['FlowAmount'] > 0)
+    ]
+    if annex.empty:
+        raise ValueError(f'{annex_fba} {year}: no positive industry rows')
+
+    weights = industrial_ww_weights(
+        category_naics,
+        config['weight_years'],
+        tuple(config['cod_flow_names']),
+    )
+
+    rows: list[dict[str, object]] = []
+    for category, naics_list in category_naics.items():
+        cat_rows = annex.loc[annex['ActivityProducedBy'].astype(str) == category]
+        if cat_rows.empty:
+            continue
+        cat_total = float(cat_rows['FlowAmount'].sum())
+        metric_name = INDUSTRIAL_WW_WEIGHT_SOURCE.get(category, 'equal')
+        for naics in naics_list:
+            rows.append(
+                {
+                    'Flowable': 'Industrial wastewater',
+                    'Class': 'Chemicals',
+                    'Context': 'emission/air',
+                    'Unit': 'MMT CO2e',
+                    'FlowType': 'ELEMENTARY_FLOW',
+                    'FlowAmount': cat_total * weights[category][naics],
+                    'Year': year,
+                    'Location': '00000',
+                    'LocationSystem': 'FIPS',
+                    'SectorProducedBy': naics,
+                    'SectorConsumedBy': np.nan,
+                    'MetaSources': f'{annex_fba};{metric_name}',
+                    'SectorSourceName': f'NAICS_{target_schema_year}_Code',
+                }
+            )
+
+    if not rows:
+        raise ValueError(f'{annex_fba} {year}: no NAICS attribution rows built')
+
+    fbs = FlowBySector(
+        pd.DataFrame.from_records(rows),
+        full_name=full_name,
+        config=config,
+        convert_df_to_flowby=True,
     )
     fbs.config.update({'data_format': 'FBS'})
     return fbs
