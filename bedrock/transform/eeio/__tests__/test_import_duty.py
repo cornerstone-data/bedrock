@@ -6,7 +6,9 @@ import pandas as pd
 import pytest
 
 from bedrock.transform.eeio.import_duty import (
+    allocate_import_charges,
     allocate_import_duty,
+    charge_share_by_sector,
     duty_share_by_sector,
 )
 
@@ -61,3 +63,34 @@ def test_duty_with_nowhere_to_go_is_refused():
     imports = pd.Series(0.0, index=CORRESP.index)
     with pytest.raises(ValueError, match='no duty'):
         allocate_import_duty(share, imports, 5.0)
+
+
+def test_charges_sit_inside_mcif_and_skip_services():
+    # 'c' is a service: it has imports but no Census charge rate.
+    mcif = pd.Series({'a': 90.0, 'b': 380.0, 'c': 50.0})
+    mdty = pd.Series({'a': 10.0, 'b': 20.0, 'c': 0.0})
+    rate = pd.Series({'a': 0.04, 'b': 0.02})
+    share = charge_share_by_sector(mcif, mdty, rate, CORRESP)
+    assert share['A'] == pytest.approx(0.04 * 90.0 / 100.0)
+    assert share['B1'] == pytest.approx(0.02 * 380.0 / 400.0)
+    assert share['C'] == 0.0
+
+    imports = pd.Series(
+        {'A': 200.0, 'B1': 100.0, 'B2': 300.0, 'C': 50.0, '4200ID': 0.0}
+    )
+    duty = allocate_import_duty(
+        duty_share_by_sector(mcif, mdty, CORRESP), imports, 40.0
+    )
+    charges = allocate_import_charges(share, imports, duty)
+    assert (charges >= 0.0).all()
+    assert (charges <= imports - duty).all()
+    assert charges['C'] == 0.0
+    assert charges[imports == 0.0].eq(0.0).all()
+    # It follows the snapshot's import rows.
+    assert charges['B2'] == pytest.approx(3.0 * charges['B1'])
+
+
+def test_charges_above_imports_less_duty_are_refused():
+    imports = pd.Series({'A': 100.0})
+    with pytest.raises(ValueError, match='exceed'):
+        allocate_import_charges(pd.Series({'A': 0.5}), imports, pd.Series({'A': 60.0}))

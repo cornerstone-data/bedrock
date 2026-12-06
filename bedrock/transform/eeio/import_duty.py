@@ -1,4 +1,6 @@
-"""Import duty (``MDTY``) contained in each commodity's imports (#1356).
+"""Duty, freight and insurance contained in each commodity's imports.
+
+``import_duty_USA`` (#1356) and ``import_charges_USA`` (#1358).
 
 BEA values US imports at the US port, ``MCIF + MDTY``, so the snapshot's import
 rows (``Aimp @ q + yimp``) include customs duty. Ceda multiplies those rows by
@@ -32,22 +34,69 @@ CUSTOMS_DUTY_SECTOR = '4200ID'
 MAX_TOTAL_RESCALE = 0.01
 
 
+def port_value_share_by_sector(
+    part: pd.Series[float], port_value: pd.Series[float], corresp: pd.DataFrame
+) -> pd.Series[float]:
+    """``part`` as a share of port-valued imports, by Cornerstone sector.
+
+    ``corresp`` is the column-normalized BEA-to-Cornerstone commodity
+    correspondence (Cornerstone rows, BEA columns). Mapping the part and the
+    port value separately and then dividing weights each BEA commodity by its
+    imports, so a BEA commodity split into several Cornerstone sectors passes
+    its share to each of them. A sector with no port-valued imports gets 0.
+    """
+    bea = list(corresp.columns)
+    mapped_part = corresp @ part.reindex(bea).fillna(0.0)
+    mapped_value = corresp @ port_value.reindex(bea).fillna(0.0)
+    share = (mapped_part / mapped_value.where(mapped_value > 0.0)).fillna(0.0)
+    return share.clip(0.0, 1.0)
+
+
 def duty_share_by_sector(
     mcif: pd.Series[float], mdty: pd.Series[float], corresp: pd.DataFrame
 ) -> pd.Series[float]:
-    """Duty as a share of port-valued imports, by Cornerstone sector.
+    """Duty as a share of port-valued imports (``MCIF + MDTY``), by sector."""
+    return port_value_share_by_sector(mdty, mcif + mdty, corresp)
 
-    ``corresp`` is the column-normalized BEA-to-Cornerstone commodity
-    correspondence (Cornerstone rows, BEA columns). Mapping duty and port value
-    separately and then dividing weights each BEA commodity by its imports, so a
-    BEA commodity split into several Cornerstone sectors passes its share to
-    each of them. A sector with no port-valued imports gets share 0.
+
+def charge_share_by_sector(
+    mcif: pd.Series[float],
+    mdty: pd.Series[float],
+    charge_rate: pd.Series[float],
+    corresp: pd.DataFrame,
+) -> pd.Series[float]:
+    """Freight and insurance as a share of port-valued imports, by sector.
+
+    ``charge_rate`` is freight and insurance over c.i.f. value by BEA
+    commodity, so ``charge_rate * MCIF`` is the charge inside each commodity's
+    ``MCIF``. Commodities without a rate (services) carry none.
     """
-    bea = list(corresp.columns)
-    duty = corresp @ mdty.reindex(bea).fillna(0.0)
-    port_value = corresp @ (mcif + mdty).reindex(bea).fillna(0.0)
-    share = (duty / port_value.where(port_value > 0.0)).fillna(0.0)
-    return share.clip(0.0, 1.0)
+    charges = charge_rate.reindex(mcif.index).fillna(0.0) * mcif
+    return port_value_share_by_sector(charges, mcif + mdty, corresp)
+
+
+def allocate_import_charges(
+    share: pd.Series[float],
+    imports: pd.Series[float],
+    duty: pd.Series[float],
+) -> pd.Series[float]:
+    """Freight and insurance in each sector's imports, ``share * imports``.
+
+    Raises unless ``0 <= charges <= imports - duty`` in every sector.
+    """
+    imports = imports.astype(float)
+    if (imports < 0.0).any():
+        bad = imports[imports < 0.0]
+        raise ValueError(f'negative imports in {sorted(bad.index)[:10]}')
+    charges = share.reindex(imports.index).fillna(0.0) * imports
+    room = imports - duty.reindex(imports.index).fillna(0.0)
+    over = charges > room * (1.0 + 1e-12) + 1e-6
+    if over.any():
+        raise ValueError(
+            f'charges exceed imports less duty in {sorted(charges[over].index)[:10]}'
+        )
+    charges.name = 'import_charges'
+    return charges
 
 
 def allocate_import_duty(

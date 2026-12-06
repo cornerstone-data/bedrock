@@ -111,3 +111,25 @@ def madj_detail_usd(year: int, download_sources_ok: bool = True) -> pd.Series:
     out = provisional * (level / prov_sum)
     out.name = 'MADJ'
     return out
+
+
+_CIF_FLOW = 'GEN_CIF_YR'
+
+
+def import_charge_rate_by_detail(year: int) -> pd.Series:
+    """Freight and insurance as a share of c.i.f. import value, by Detail (#1358).
+
+    Mapped Census ``GEN_CHA_YR`` over mapped ``GEN_CIF_YR``, both through the
+    same crosswalk and family consolidation, so the rate is a property of each
+    goods commodity and carries over to the conditioned ``MCIF``. Services
+    have no Census rows and stay at zero.
+
+    This is the goods-grain charge series that :func:`madj_detail_usd` throws
+    away when it moves the charges onto the six ``MADJ`` rows. It is not
+    ``MADJ``: Census charges run 2.8-3.5x the published ``MADJ`` total.
+    """
+    charges = map_census_import_flow_to_detail(year, _CHARGE_FLOW)
+    cif = map_census_import_flow_to_detail(year, _CIF_FLOW)
+    rate = (charges / cif.where(cif > 0.0)).fillna(0.0).clip(0.0, 1.0)
+    rate.name = 'import_charge_rate'
+    return rate
