@@ -65,7 +65,7 @@ def test_duty_with_nowhere_to_go_is_refused() -> None:
         allocate_import_duty(share, imports, 5.0)
 
 
-def test_charges_sit_inside_mcif_and_skip_services():
+def test_charges_sit_inside_mcif_and_skip_services() -> None:
     # 'c' is a service: it has imports but no Census charge rate.
     mcif = pd.Series({'a': 90.0, 'b': 380.0, 'c': 50.0})
     mdty = pd.Series({'a': 10.0, 'b': 20.0, 'c': 0.0})
@@ -90,7 +90,7 @@ def test_charges_sit_inside_mcif_and_skip_services():
     assert charges['B2'] == pytest.approx(3.0 * charges['B1'])
 
 
-def test_charges_above_imports_less_duty_are_refused():
+def test_charges_above_imports_less_duty_are_refused() -> None:
     imports = pd.Series({'A': 100.0})
     with pytest.raises(ValueError, match='exceed'):
         allocate_import_charges(pd.Series({'A': 0.5}), imports, pd.Series({'A': 60.0}))
