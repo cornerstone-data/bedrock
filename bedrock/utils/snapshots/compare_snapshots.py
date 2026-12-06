@@ -11,6 +11,11 @@ Every object in :data:`~bedrock.utils.snapshots.names.SNAPSHOT_NAMES` must have 
 same index, columns and dtypes. Values must agree within :data:`RTOL` and
 :data:`ATOL`: two CI runners can differ in the last bits of floating-point sums, and
 that is not a failure to reproduce.
+
+Both prefixes must hold every object in ``SNAPSHOT_NAMES``. A prefix cut before an
+object was added (``import_duty_USA`` from #1356), or from a config that skips it
+(``import_duty_USA`` is written only on nowcast builds), fails on the missing file;
+pass ``names`` to compare the objects both hold.
 """
 
 from __future__ import annotations

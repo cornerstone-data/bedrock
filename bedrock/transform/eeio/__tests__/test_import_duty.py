@@ -61,3 +61,15 @@ def test_duty_with_nowhere_to_go_is_refused() -> None:
     imports = pd.Series(0.0, index=CORRESP.index)
     with pytest.raises(ValueError, match='no duty'):
         allocate_import_duty(share, imports, 5.0)
+
+
+def test_negative_mcif_is_refused_not_clipped() -> None:
+    with pytest.raises(ValueError, match='negative MCIF'):
+        duty_share_by_sector(pd.Series({'a': -5.0, 'b': 380.0}), MDTY, CORRESP)
+
+
+def test_duty_equal_to_imports_is_refused() -> None:
+    # Ceda rejects duty >= imports, so bedrock does too.
+    imports = pd.Series({'A': 10.0})
+    with pytest.raises(ValueError, match='reaches imports'):
+        allocate_import_duty(pd.Series({'A': 0.5}), imports, 10.0, max_rescale=2.0)

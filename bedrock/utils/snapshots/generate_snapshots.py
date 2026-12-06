@@ -14,7 +14,11 @@ import pyarrow.parquet as pq
 
 import bedrock.utils.config.common as common
 from bedrock.utils.config.settings import GIT_HASH_LONG, PATHS
-from bedrock.utils.config.usa_config import CANONICAL_USA_CONFIG, set_global_usa_config
+from bedrock.utils.config.usa_config import (
+    CANONICAL_USA_CONFIG,
+    get_usa_config,
+    set_global_usa_config,
+)
 from bedrock.utils.io.gcp import upload_file_to_gcs
 from bedrock.utils.io.gcp_paths import GCS_SNAPSHOT_DIR
 from bedrock.utils.snapshots.names import SnapshotName
@@ -244,10 +248,15 @@ def generate_snapshots(
     write_snapshot(y_vector_set.yimp, 'yimp_USA')
     logger.info(f'[TIMING] ydom_USA and yimp_USA completed in {time.time() - t0:.1f}s')
 
-    t0 = time.time()
-    logger.info('Generating import_duty_USA snapshot')
-    write_snapshot(derive_import_duty_usa(), 'import_duty_USA')
-    logger.info(f'[TIMING] import_duty_USA completed in {time.time() - t0:.1f}s')
+    # Duty by commodity exists only on nowcast tables; ceda reads it only when
+    # remove_us_import_duty is on, so other configs skip it.
+    if get_usa_config().usa_detail_io_source == 'nowcast':
+        t0 = time.time()
+        logger.info('Generating import_duty_USA snapshot')
+        write_snapshot(derive_import_duty_usa(), 'import_duty_USA')
+        logger.info(f'[TIMING] import_duty_USA completed in {time.time() - t0:.1f}s')
+    else:
+        logger.info('Skipping import_duty_USA: usa_detail_io_source is not nowcast')
 
     t0 = time.time()
     logger.info('Generating Phi snapshot')
