@@ -92,5 +92,17 @@ def test_charges_sit_inside_mcif_and_skip_services() -> None:
 
 def test_charges_above_imports_less_duty_are_refused() -> None:
     imports = pd.Series({'A': 100.0})
-    with pytest.raises(ValueError, match='exceed'):
+    with pytest.raises(ValueError, match='reach imports'):
         allocate_import_charges(pd.Series({'A': 0.5}), imports, pd.Series({'A': 60.0}))
+
+
+def test_negative_mcif_is_refused_not_clipped() -> None:
+    with pytest.raises(ValueError, match='negative MCIF'):
+        duty_share_by_sector(pd.Series({'a': -5.0, 'b': 380.0}), MDTY, CORRESP)
+
+
+def test_duty_equal_to_imports_is_refused() -> None:
+    # Ceda rejects duty >= imports, so bedrock does too.
+    imports = pd.Series({'A': 10.0})
+    with pytest.raises(ValueError, match='reaches imports'):
+        allocate_import_duty(pd.Series({'A': 0.5}), imports, 10.0, max_rescale=2.0)
