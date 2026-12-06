@@ -158,6 +158,7 @@ def generate_snapshots(
     from bedrock.transform.eeio.derived import (
         derive_Aq_usa,
         derive_B_usa,
+        derive_import_duty_usa,
         derive_Y_and_trade_usa,
         derive_y_for_national_accounting_balance_usa,
         derive_ydom_and_yimp_usa,
@@ -242,6 +243,11 @@ def generate_snapshots(
     write_snapshot(y_vector_set.ydom, 'ydom_USA')
     write_snapshot(y_vector_set.yimp, 'yimp_USA')
     logger.info(f'[TIMING] ydom_USA and yimp_USA completed in {time.time() - t0:.1f}s')
+
+    t0 = time.time()
+    logger.info('Generating import_duty_USA snapshot')
+    write_snapshot(derive_import_duty_usa(), 'import_duty_USA')
+    logger.info(f'[TIMING] import_duty_USA completed in {time.time() - t0:.1f}s')
 
     t0 = time.time()
     logger.info('Generating Phi snapshot')
