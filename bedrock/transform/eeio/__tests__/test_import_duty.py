@@ -24,7 +24,7 @@ MCIF = pd.Series({'a': 90.0, 'b': 380.0, 'c': 0.0})
 MDTY = pd.Series({'a': 10.0, 'b': 20.0, 'c': 0.0})
 
 
-def test_share_is_duty_over_port_value_and_passes_to_split_sectors():
+def test_share_is_duty_over_port_value_and_passes_to_split_sectors() -> None:
     share = duty_share_by_sector(MCIF, MDTY, CORRESP)
     assert share['A'] == pytest.approx(0.10)
     assert share['B1'] == pytest.approx(0.05)
@@ -33,7 +33,7 @@ def test_share_is_duty_over_port_value_and_passes_to_split_sectors():
     assert share['4200ID'] == 0.0
 
 
-def test_duty_sums_to_total_and_stays_within_imports():
+def test_duty_sums_to_total_and_stays_within_imports() -> None:
     share = duty_share_by_sector(MCIF, MDTY, CORRESP)
     # The snapshot's own import rows, after its own rescaling.
     imports = pd.Series({'A': 200.0, 'B1': 100.0, 'B2': 300.0, 'C': 0.0, '4200ID': 0.0})
@@ -49,14 +49,14 @@ def test_duty_sums_to_total_and_stays_within_imports():
     assert duty['B2'] == pytest.approx(3.0 * duty['B1'])
 
 
-def test_large_rescale_is_refused():
+def test_large_rescale_is_refused() -> None:
     share = duty_share_by_sector(MCIF, MDTY, CORRESP)
     imports = pd.Series({'A': 200.0, 'B1': 100.0, 'B2': 300.0, 'C': 0.0, '4200ID': 0.0})
     with pytest.raises(ValueError, match='rescale'):
         allocate_import_duty(share, imports, 80.0)
 
 
-def test_duty_with_nowhere_to_go_is_refused():
+def test_duty_with_nowhere_to_go_is_refused() -> None:
     share = duty_share_by_sector(MCIF, MDTY, CORRESP)
     imports = pd.Series(0.0, index=CORRESP.index)
     with pytest.raises(ValueError, match='no duty'):
