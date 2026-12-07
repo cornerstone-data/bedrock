@@ -9,6 +9,7 @@ from bedrock.transform.eeio.import_duty import (
     allocate_import_charges,
     allocate_import_duty,
     charge_share_by_sector,
+    check_charges_against_census,
     duty_share_by_sector,
 )
 
@@ -106,3 +107,11 @@ def test_duty_equal_to_imports_is_refused() -> None:
     imports = pd.Series({'A': 10.0})
     with pytest.raises(ValueError, match='reaches imports'):
         allocate_import_duty(pd.Series({'A': 0.5}), imports, 10.0, max_rescale=2.0)
+
+
+def test_charges_total_is_checked_against_census() -> None:
+    check_charges_against_census(92.0, 100.0)
+    with pytest.raises(ValueError, match='outside'):
+        check_charges_against_census(60.0, 100.0)
+    with pytest.raises(ValueError, match='outside'):
+        check_charges_against_census(120.0, 100.0)

@@ -169,12 +169,14 @@ def derive_import_charges_usa() -> pd.Series[float]:
     from bedrock.transform.eeio.import_duty import (  # noqa: PLC0415
         allocate_import_charges,
         charge_share_by_sector,
+        check_charges_against_census,
     )
     from bedrock.transform.eeio.usa_expansion import (  # noqa: PLC0415
         commodity_corresp,
     )
     from bedrock.transform.trade.madj import (  # noqa: PLC0415
         import_charge_rate_by_detail,
+        mapped_import_charges_and_cif,
     )
     from bedrock.utils.config.usa_config import get_usa_config  # noqa: PLC0415
 
@@ -193,6 +195,8 @@ def derive_import_charges_usa() -> pd.Series[float]:
     yimp = derive_ydom_and_yimp_usa().yimp
     imports = (aq.Aimp @ aq.scaled_q).add(yimp, fill_value=0.0)
     charges = allocate_import_charges(share, imports, derive_import_duty_usa())
+    census, _cif = mapped_import_charges_and_cif(int(cfg.usa_base_io_data_year))
+    check_charges_against_census(float(charges.sum()), float(census.sum()))
     charges.index.name = 'sector'
     charges.name = None
     return charges

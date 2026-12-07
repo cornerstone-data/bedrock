@@ -89,7 +89,9 @@ domestic margin emissions.
    charges, while US-flag ships carry little US import freight. BEA's ITA transport
    tables (freight imports by mode) would settle what `MADJ` represents.
 
-The service import rows also matter for the second split. Air transport (481000) and
-insurance (5241XX) imports enter the import rows at their full ITA value, and any
-foreign-carrier freight that ITA records there is not covered by
-`import_charges_USA`.
+The service import rows also matter for the second split. Since #771 each service
+import row, air transport (481000) and insurance (5241XX) included, is its published
+2017 BEA value moved by ITA growth. BEA's 481000 value leaves out air freight already
+counted in the c.i.f. value of goods. So foreign carriers' air freight on imports is
+not in row 481000: once `import_charges_USA` takes it out of the goods rows, Phase 2
+has to add it back to imported air transport, not assume the row already holds it.

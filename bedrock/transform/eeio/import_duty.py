@@ -101,6 +101,28 @@ def charge_share_by_sector(
     return port_value_share_by_sector(charges, mcif + mdty, corresp)
 
 
+#: Accepted range for the snapshot's charges over mapped Census ``GEN_CHA_YR``.
+#: The ratio is 0.91-0.93 in 2017-2024 on ``v1.0.0_c7000c3``: below 1 because
+#: some charged commodities have no Cornerstone row and conditioning moves
+#: ``MCIF``. Outside the range means a broken crosswalk or a partial Census pull.
+#: The top allows for conditioning that raises ``MCIF`` above Census.
+CHARGES_TO_CENSUS_RANGE = (0.80, 1.05)
+
+
+def check_charges_against_census(charges_total: float, census_total: float) -> None:
+    """Raise when the charges total falls outside :data:`CHARGES_TO_CENSUS_RANGE`."""
+    if census_total <= 0.0:
+        raise ValueError(f'mapped Census import charges are {census_total:,.0f}')
+    ratio = charges_total / census_total
+    low, high = CHARGES_TO_CENSUS_RANGE
+    if not low <= ratio <= high:
+        raise ValueError(
+            f'import charges {charges_total:,.0f} are {ratio:.1%} of mapped Census '
+            f'GEN_CHA_YR {census_total:,.0f}, outside {low:.0%}-{high:.0%}: check '
+            'the crosswalk and the Census pull'
+        )
+
+
 def allocate_import_charges(
     share: pd.Series[float],
     imports: pd.Series[float],
