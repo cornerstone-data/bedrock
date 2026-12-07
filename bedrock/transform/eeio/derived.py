@@ -110,6 +110,47 @@ def derive_ydom_and_yimp_usa() -> SingleRegionYVectorSet:
 
 
 @functools.cache
+def derive_import_duty_usa() -> pd.Series[float]:
+    """Import duty (``MDTY``) contained in each commodity's imports, snapshotted
+    as ``import_duty_USA`` (#1356).
+
+    Same sectors, dollar year and scaling as ``yimp_USA``. Each sector's duty is
+    its ``MDTY / (MCIF + MDTY)`` share, from the balanced Supply table behind the
+    configured MUT, times the snapshot's own import row ``Aimp @ q + yimp``,
+    scaled to the ``4200ID`` entry of ``y_nab_USA``. Nowcast tables only: BEA's
+    published path has no ``MDTY`` by commodity for the model year.
+    """
+    from bedrock.extract.iot.nowcast_mut_storage import (  # noqa: PLC0415
+        load_nowcast_detail_supply_bridge_usa,
+    )
+    from bedrock.transform.eeio.import_duty import (  # noqa: PLC0415
+        CUSTOMS_DUTY_SECTOR,
+        allocate_import_duty,
+        duty_share_by_sector,
+    )
+    from bedrock.transform.eeio.usa_expansion import (  # noqa: PLC0415
+        commodity_corresp,
+    )
+    from bedrock.utils.config.usa_config import get_usa_config  # noqa: PLC0415
+
+    if get_usa_config().usa_detail_io_source != 'nowcast':
+        raise NotImplementedError(
+            'import_duty_USA needs nowcast tables (MDTY by commodity); '
+            f'usa_detail_io_source is {get_usa_config().usa_detail_io_source!r}'
+        )
+    bridge = load_nowcast_detail_supply_bridge_usa()
+    share = duty_share_by_sector(bridge['MCIF'], bridge['MDTY'], commodity_corresp())
+    aq = derive_Aq_usa()
+    yimp = derive_ydom_and_yimp_usa().yimp
+    imports = (aq.Aimp @ aq.scaled_q).add(yimp, fill_value=0.0)
+    total = float(derive_y_for_national_accounting_balance_usa()[CUSTOMS_DUTY_SECTOR])
+    duty = allocate_import_duty(share, imports, total)
+    duty.index.name = 'sector'
+    duty.name = None
+    return duty
+
+
+@functools.cache
 def derive_Aq_usa() -> SingleRegionAqMatrixSet:
     """Year-scaled and inflated A matrices and q (model_base_year USD).
 

@@ -43,6 +43,7 @@ import pandas as pd
 
 from bedrock.utils.config.settings import FBS_DIR, GIT_HASH, PKG_VERSION_NUMBER
 from bedrock.utils.config.usa_config import get_usa_config
+from bedrock.utils.economic.units import MILLION_CURRENCY_TO_CURRENCY
 from bedrock.utils.taxonomy.bea.v2017_commodity import USA_2017_COMMODITY_CODES
 from bedrock.utils.taxonomy.bea.v2017_final_demand import (
     USA_2017_FINAL_DEMAND_CODES,
@@ -345,3 +346,62 @@ def load_nowcast_detail_Ytot_usa() -> pd.DataFrame:
 
 def load_nowcast_detail_value_added_usa() -> pd.DataFrame:
     return _as_value_added_view(_stored('Use'))
+
+
+# --- the balanced Supply table the MUT was converted from ------------------
+
+#: Where Step 5 uploads its balanced Supply and Use SUTs, under ``GCS_CORNERSTONE``.
+GCS_BALANCED_SUT_DIR = 'flowsa/BalancedSUT'
+
+
+def balanced_supply_artifact_name(*, year: int, vintage: str) -> str:
+    """``Balanced_Detail_Supply_<year>_<vintage>.parquet``.
+
+    A rebuild writes the balanced SUT and the MUT under one build label, so the
+    Supply table behind a MUT shares its vintage.
+    """
+    return f'Balanced_Detail_Supply_{year}_{vintage}.parquet'
+
+
+@functools.cache
+def _load_balanced_supply(
+    *, vintage: str, year: int, local_dir: str | None = None
+) -> pd.DataFrame:
+    """The balanced Supply table in $M, local-first, else from GCS."""
+    import os  # noqa: PLC0415
+
+    from bedrock.utils.io.gcp import download_gcs_file  # noqa: PLC0415
+
+    directory = local_dir if local_dir is not None else str(FBS_DIR)
+    name = balanced_supply_artifact_name(year=year, vintage=vintage)
+    parquet_path = os.path.join(directory, name)
+    if not os.path.exists(parquet_path):
+        os.makedirs(directory, exist_ok=True)
+        download_gcs_file(name, GCS_BALANCED_SUT_DIR, parquet_path)
+    if not os.path.exists(parquet_path):
+        raise FileNotFoundError(
+            f'balanced Supply table not found locally or on GCS: {name} '
+            f'under {GCS_BALANCED_SUT_DIR}'
+        )
+    return pd.read_parquet(parquet_path)
+
+
+def load_nowcast_detail_supply_bridge_usa() -> pd.DataFrame:
+    """The configured year's ``MCIF`` and ``MDTY`` by BEA commodity, USD.
+
+    Read from the balanced Supply table that the configured MUT was converted
+    from. The MUT's Import table is valued at ``MCIF + MDTY``, so ``MDTY`` over
+    that sum is the duty share of each commodity's imports (#1356).
+    """
+    vintage, year, _stage = _configured()
+    supply = _load_balanced_supply(vintage=vintage, year=year)
+    missing = [c for c in ('MCIF', 'MDTY') if c not in supply.columns]
+    if missing:
+        raise ValueError(f'balanced Supply table is missing columns {missing}')
+    bridge = (
+        supply[['MCIF', 'MDTY']]
+        .reindex(list(USA_2017_COMMODITY_CODES))
+        .astype(float)
+        .fillna(0.0)
+    )
+    return bridge * MILLION_CURRENCY_TO_CURRENCY
