@@ -14,6 +14,7 @@ SnapshotName = ta.Literal[
     "ydom_USA",
     "yimp_USA",
     "import_duty_USA",  # MDTY contained in each commodity's imports (#1356)
+    "import_charges_USA",  # freight + insurance in each commodity's imports (#1358)
     "Phi",
     "A_margin",
 ]

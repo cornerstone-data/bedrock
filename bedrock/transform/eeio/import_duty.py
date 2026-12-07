@@ -1,4 +1,6 @@
-"""Import duty (``MDTY``) contained in each commodity's imports (#1356).
+"""Duty, freight and insurance contained in each commodity's imports.
+
+``import_duty_USA`` (#1356) and ``import_charges_USA`` (#1358).
 
 BEA values US imports at the US port, ``MCIF + MDTY``, so the snapshot's import
 rows (``Aimp @ q + yimp``) include customs duty. Ceda multiplies those rows by
@@ -39,32 +41,112 @@ CUSTOMS_DUTY_SECTOR = '4200ID'
 MAX_TOTAL_RESCALE = 0.01
 
 
-def duty_share_by_sector(
-    mcif: pd.Series[float], mdty: pd.Series[float], corresp: pd.DataFrame
+def port_value_share_by_sector(
+    part: pd.Series[float], port_value: pd.Series[float], corresp: pd.DataFrame
 ) -> pd.Series[float]:
-    """Duty as a share of port-valued imports, by Cornerstone sector.
+    """``part`` as a share of port-valued imports, by Cornerstone sector.
 
     ``corresp`` is the column-normalized BEA-to-Cornerstone commodity
-    correspondence (Cornerstone rows, BEA columns). Mapping duty and port value
-    separately and then dividing weights each BEA commodity by its imports, so a
-    BEA commodity split into several Cornerstone sectors passes its share to
-    each of them. A sector with no port-valued imports gets share 0.
+    correspondence (Cornerstone rows, BEA columns). Mapping the part and the
+    port value separately and then dividing weights each BEA commodity by its
+    imports, so a BEA commodity split into several Cornerstone sectors passes
+    its share to each of them. A sector with no port-valued imports gets 0.
 
-    Raises on a negative ``MCIF`` or ``MDTY`` and on a share outside ``[0, 1)``:
-    either means the inputs are wrong, and clipping would hide it.
+    Raises on a share outside ``[0, 1)``: it means the inputs are wrong, and
+    clipping would hide it.
     """
-    for name, values in (('MCIF', mcif), ('MDTY', mdty)):
+    bea = list(corresp.columns)
+    mapped_part = corresp @ part.reindex(bea).fillna(0.0)
+    mapped_value = corresp @ port_value.reindex(bea).fillna(0.0)
+    share = (mapped_part / mapped_value.where(mapped_value > 0.0)).fillna(0.0)
+    bad = share[(share < 0.0) | (share >= 1.0)]
+    if not bad.empty:
+        raise ValueError(f'share outside [0, 1) in {sorted(bad.index)[:10]}')
+    return share
+
+
+def _require_nonnegative(**columns: pd.Series[float]) -> None:
+    for name, values in columns.items():
         negative = values[values < 0.0]
         if not negative.empty:
             raise ValueError(f'negative {name} in {sorted(negative.index)[:10]}')
-    bea = list(corresp.columns)
-    duty = corresp @ mdty.reindex(bea).fillna(0.0)
-    port_value = corresp @ (mcif + mdty).reindex(bea).fillna(0.0)
-    share = (duty / port_value.where(port_value > 0.0)).fillna(0.0)
-    bad = share[(share < 0.0) | (share >= 1.0)]
-    if not bad.empty:
-        raise ValueError(f'duty share outside [0, 1) in {sorted(bad.index)[:10]}')
-    return share
+
+
+def duty_share_by_sector(
+    mcif: pd.Series[float], mdty: pd.Series[float], corresp: pd.DataFrame
+) -> pd.Series[float]:
+    """Duty as a share of port-valued imports (``MCIF + MDTY``), by sector.
+
+    Raises on a negative ``MCIF`` or ``MDTY``.
+    """
+    _require_nonnegative(MCIF=mcif, MDTY=mdty)
+    return port_value_share_by_sector(mdty, mcif + mdty, corresp)
+
+
+def charge_share_by_sector(
+    mcif: pd.Series[float],
+    mdty: pd.Series[float],
+    charge_rate: pd.Series[float],
+    corresp: pd.DataFrame,
+) -> pd.Series[float]:
+    """Freight and insurance as a share of port-valued imports, by sector.
+
+    ``charge_rate`` is freight and insurance over c.i.f. value by BEA
+    commodity, so ``charge_rate * MCIF`` is the charge inside each commodity's
+    ``MCIF``. Commodities without a rate (services) carry none. Raises on a
+    negative ``MCIF``, ``MDTY`` or rate.
+    """
+    _require_nonnegative(MCIF=mcif, MDTY=mdty, rate=charge_rate)
+    charges = charge_rate.reindex(mcif.index).fillna(0.0) * mcif
+    return port_value_share_by_sector(charges, mcif + mdty, corresp)
+
+
+#: Accepted range for the snapshot's charges over mapped Census ``GEN_CHA_YR``.
+#: The ratio is 0.91-0.93 in 2017-2024 on ``v1.0.0_c7000c3``: below 1 because
+#: some charged commodities have no Cornerstone row and conditioning moves
+#: ``MCIF``. Outside the range means a broken crosswalk or a partial Census pull.
+#: The top allows for conditioning that raises ``MCIF`` above Census.
+CHARGES_TO_CENSUS_RANGE = (0.80, 1.05)
+
+
+def check_charges_against_census(charges_total: float, census_total: float) -> None:
+    """Raise when the charges total falls outside :data:`CHARGES_TO_CENSUS_RANGE`."""
+    if census_total <= 0.0:
+        raise ValueError(f'mapped Census import charges are {census_total:,.0f}')
+    ratio = charges_total / census_total
+    low, high = CHARGES_TO_CENSUS_RANGE
+    if not low <= ratio <= high:
+        raise ValueError(
+            f'import charges {charges_total:,.0f} are {ratio:.1%} of mapped Census '
+            f'GEN_CHA_YR {census_total:,.0f}, outside {low:.0%}-{high:.0%}: check '
+            'the crosswalk and the Census pull'
+        )
+
+
+def allocate_import_charges(
+    share: pd.Series[float],
+    imports: pd.Series[float],
+    duty: pd.Series[float],
+) -> pd.Series[float]:
+    """Freight and insurance in each sector's imports, ``share * imports``.
+
+    Raises unless ``0 <= charges`` and ``duty + charges < imports`` wherever
+    imports are positive. The bound is strict because ceda rejects a removal
+    that reaches the import row.
+    """
+    imports = imports.astype(float)
+    if (imports < 0.0).any():
+        bad = imports[imports < 0.0]
+        raise ValueError(f'negative imports in {sorted(bad.index)[:10]}')
+    charges = share.reindex(imports.index).fillna(0.0) * imports
+    removed = charges + duty.reindex(imports.index).fillna(0.0)
+    over = (imports > 0.0) & (removed >= imports)
+    if over.any():
+        raise ValueError(
+            f'duty and charges reach imports in {sorted(charges[over].index)[:10]}'
+        )
+    charges.name = 'import_charges'
+    return charges
 
 
 def allocate_import_duty(

@@ -151,6 +151,58 @@ def derive_import_duty_usa() -> pd.Series[float]:
 
 
 @functools.cache
+def derive_import_charges_usa() -> pd.Series[float]:
+    """Freight and insurance contained in each commodity's imports,
+    snapshotted as ``import_charges_USA`` (#1358).
+
+    Same sectors, dollar year and scaling as ``yimp_USA``. The goods import
+    rows are valued c.i.f. (``MCIF`` is Census c.i.f. value conditioned to
+    BEA's c.i.f. summary Supply column), so each holds its own freight and
+    insurance. Each sector's charge is Census freight and insurance over c.i.f.
+    value, times the balanced Supply ``MCIF``, as a share of ``MCIF + MDTY``,
+    times the snapshot's own import row ``Aimp @ q + yimp``. Zero on services.
+    Nowcast tables only.
+    """
+    from bedrock.extract.iot.nowcast_mut_storage import (  # noqa: PLC0415
+        load_nowcast_detail_supply_bridge_usa,
+    )
+    from bedrock.transform.eeio.import_duty import (  # noqa: PLC0415
+        allocate_import_charges,
+        charge_share_by_sector,
+        check_charges_against_census,
+    )
+    from bedrock.transform.eeio.usa_expansion import (  # noqa: PLC0415
+        commodity_corresp,
+    )
+    from bedrock.transform.trade.madj import (  # noqa: PLC0415
+        import_charge_rate_by_detail,
+        mapped_import_charges_and_cif,
+    )
+    from bedrock.utils.config.usa_config import get_usa_config  # noqa: PLC0415
+
+    cfg = get_usa_config()
+    if cfg.usa_detail_io_source != 'nowcast':
+        raise NotImplementedError(
+            'import_charges_USA needs nowcast tables; '
+            f'usa_detail_io_source is {cfg.usa_detail_io_source!r}'
+        )
+    bridge = load_nowcast_detail_supply_bridge_usa()
+    rate = import_charge_rate_by_detail(int(cfg.usa_base_io_data_year))
+    share = charge_share_by_sector(
+        bridge['MCIF'], bridge['MDTY'], rate, commodity_corresp()
+    )
+    aq = derive_Aq_usa()
+    yimp = derive_ydom_and_yimp_usa().yimp
+    imports = (aq.Aimp @ aq.scaled_q).add(yimp, fill_value=0.0)
+    charges = allocate_import_charges(share, imports, derive_import_duty_usa())
+    census, _cif = mapped_import_charges_and_cif(int(cfg.usa_base_io_data_year))
+    check_charges_against_census(float(charges.sum()), float(census.sum()))
+    charges.index.name = 'sector'
+    charges.name = None
+    return charges
+
+
+@functools.cache
 def derive_Aq_usa() -> SingleRegionAqMatrixSet:
     """Year-scaled and inflated A matrices and q (model_base_year USD).
 

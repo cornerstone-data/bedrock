@@ -13,8 +13,9 @@ same index, columns and dtypes. Values must agree within :data:`RTOL` and
 that is not a failure to reproduce.
 
 Both prefixes must hold every object in ``SNAPSHOT_NAMES``. A prefix cut before an
-object was added (``import_duty_USA`` from #1356), or from a config that skips it
-(``import_duty_USA`` is written only on nowcast builds), fails on the missing file;
+object was added (``import_duty_USA`` from #1356, ``import_charges_USA`` from #1358), or from a
+config that skips it (both are written only on nowcast builds), fails on the
+missing file;
 pass ``names`` to compare the objects both hold.
 """
 
