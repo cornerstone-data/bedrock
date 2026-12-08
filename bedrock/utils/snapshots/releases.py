@@ -142,7 +142,14 @@ v1_0_0_pre_c7000c3 = (
 # vet pet-food Use pin off (#1351), industrial wastewater attribution in the
 # Cornerstone GHG methods (#1349), biogenic CH4 CO2e at AR6 non-fossil GWP 27.
 # Snapshot cut on #1352 merge commit ee5c8c83.
-v1_0_0 = "ee5c8c834b2adc833f915414879cf262eecee0ce"  # config: 2026_usa_cornerstone_v1_0; matches .SNAPSHOT_KEY
+v1_0_0_pre_import_valuation = (
+    "ee5c8c834b2adc833f915414879cf262eecee0ce"  # config: 2026_usa_cornerstone_v1_0
+)
+
+# Output change: import duty (#1357) and import freight/insurance charges
+# (#1359) written into the USA snapshot as import_duty_USA /
+# import_charges_USA. Snapshot cut on #1359 merge commit 676acfc5.
+v1_0_0 = "676acfc5f9ba902ce327bc2253fbf1570a7354a4"  # config: 2026_usa_cornerstone_v1_0; matches .SNAPSHOT_KEY
 
 # Intermediate snapshot SHAs (atomic configs, test fixtures — not release labels)
 TEST_config_default = (
@@ -171,6 +178,7 @@ EF_DOLLAR_YEAR_BY_SNAPSHOT_KEY: dict[str, int] = {
     v1_0_0_pre_2b1164f: 2024,
     v1_0_0_pre_bad59cf: 2024,
     v1_0_0_pre_c7000c3: 2024,
+    v1_0_0_pre_import_valuation: 2024,
     v1_0_0: 2024,
     TEST_config_default: 2023,
     TEST_fbs_schema: 2023,
