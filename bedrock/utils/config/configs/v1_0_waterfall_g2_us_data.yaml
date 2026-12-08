@@ -1,0 +1,20 @@
+# USEEIO -> v1.0 US waterfall, rung g2: US data.
+#
+# g1 with the GHG inventory year moved from 2023 to 2024. Same GHG method
+# (v0.3 Cornerstone FBS), same published BEA 2017 tables; only the data year
+# changes. Unchanged from g1: waste disaggregation, industry-average margins, and the
+# USEEIO A-matrix scaling off. The BEA price index is the final model's
+# (2026Q2) in every rung, so no rung moves only because the index moved.
+# Bar: US data = g2 - g1.
+
+model_base_year: 2024
+price_type: producer
+bea_price_index_vintage: '2026Q2'
+
+usa_ghg_data_year: 2024
+cornerstone_ghg_fbs_filename: GHG_national_Cornerstone_2024_v0.3.0_c3a2acc.parquet
+
+apply_io_year_adjustments: true
+implement_waste_disaggregation: true
+scale_a_matrix_with_useeio_method: false
+cornerstone_industry_avg_margins: true
