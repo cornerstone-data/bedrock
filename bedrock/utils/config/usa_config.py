@@ -74,6 +74,17 @@ class USAConfig(BaseModel):
             'the configured year and redefinition stage.'
         ),
     )
+    # Read ceda's US import emission factors (derive_M_m_usa), so imports can carry
+    # foreign emissions. Nothing published uses them until #1366. OFF until ceda
+    # uploads factors built on the current snapshot (cornerstone-data/ceda#1175).
+    use_import_emission_factors: bool = False  # DRI: WesIngwersen
+    import_emission_factors_version: ta.Optional[str] = Field(
+        default=None,
+        description=(
+            'ceda git sha in the name of the import emission factor files on '
+            'GCS. Required when use_import_emission_factors is on.'
+        ),
+    )
     cornerstone_ghg_fbs_filename: ta.Optional[str] = Field(
         default=None,
         description=(
@@ -596,6 +607,16 @@ class USAConfig(BaseModel):
             raise ValueError(
                 'deflate_x_to_detail_io_year_for_B requires use_E_data_year_for_x_in_B '
                 'or apply_io_year_adjustments to be true'
+            )
+        return self
+
+    @model_validator(mode='after')
+    def _validate_import_emission_factors(self) -> USAConfig:
+        if self.use_import_emission_factors and not (
+            self.import_emission_factors_version
+        ):
+            raise ValueError(
+                'use_import_emission_factors requires import_emission_factors_version'
             )
         return self
 
