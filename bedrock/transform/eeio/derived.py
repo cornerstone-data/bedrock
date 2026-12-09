@@ -16,6 +16,7 @@ facades; they always call the Cornerstone-schema implementation.
 from __future__ import annotations
 
 import functools
+import typing as ta
 
 import pandas as pd
 
@@ -36,6 +37,9 @@ from bedrock.utils.schemas.single_region_types import (
     SingleRegionYtotAndTradeVectorSet,
     SingleRegionYVectorSet,
 )
+
+if ta.TYPE_CHECKING:
+    from bedrock.transform.eeio.import_emission_factors import ImportEmissionFactors
 
 
 def _reaggregation_published() -> bool:
@@ -236,3 +240,56 @@ def derive_D_usa() -> pd.DataFrame:
     D = derive_C_usa() @ derive_B_usa()
     D.columns.name = 'sector'
     return D
+
+
+@functools.cache
+def derive_M_m_usa() -> ImportEmissionFactors:
+    """Import emission factors from ceda, for intermediate and final use (#1365).
+
+    Gas x commodity, kg CO2e per dollar of US imports at the port, with the rows
+    and columns of ``derive_B_usa()``. Needs ``use_import_emission_factors``.
+    """
+    from bedrock.transform.eeio.import_emission_factors import (  # noqa: PLC0415
+        accepted_snapshot_keys,
+        build_import_emission_factors,
+        check_metadata,
+        load_import_emission_factor_files,
+    )
+    from bedrock.utils.config.usa_config import (  # noqa: PLC0415
+        CANONICAL_USA_CONFIG,
+        get_usa_config,
+    )
+    from bedrock.utils.math.formulas import (  # noqa: PLC0415
+        compute_L_matrix,
+        compute_M_matrix,
+    )
+    from bedrock.utils.snapshots.loader import current_snapshot_key  # noqa: PLC0415
+    from bedrock.utils.snapshots.releases import (  # noqa: PLC0415
+        ef_dollar_year_for_snapshot,
+    )
+
+    cfg = get_usa_config()
+    version = cfg.import_emission_factors_version
+    if not cfg.use_import_emission_factors or version is None:
+        raise ValueError('derive_M_m_usa needs use_import_emission_factors')
+    year = cfg.model_base_year
+    table, metadata = load_import_emission_factor_files(year, version)
+    key = current_snapshot_key()
+    check_metadata(
+        metadata,
+        version=version,
+        snapshot_keys=accepted_snapshot_keys(
+            key, CANONICAL_USA_CONFIG, year, ef_dollar_year_for_snapshot(key)
+        ),
+        gwp_basis=cfg.ipcc_ar_version,
+        year=year,
+    )
+    B = derive_B_usa()
+    return build_import_emission_factors(
+        table,
+        year=year,
+        like=B,
+        domestic=lambda: compute_M_matrix(
+            B=B, L=compute_L_matrix(A=derive_Aq_usa().Adom)
+        ),
+    )
