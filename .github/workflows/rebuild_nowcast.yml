@@ -15,6 +15,11 @@ on:
         required: true
         type: string
         default: "[2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024]"
+      family:
+        description: "Variant config family suffix (empty = v1.0), e.g. no_electricity_changes"
+        required: false
+        type: string
+        default: ""
 
 env:
   FORCE_COLOR: 2
@@ -49,8 +54,9 @@ jobs:
           EIA_API_KEY: ${{ secrets.EIA_API_KEY }}
           # load_env_file_key reads the source's api_name, case and all.
           USDA_Quickstats: ${{ secrets.USDA_QUICKSTATS }}
+          FAMILY: ${{ github.event.inputs.family }}
         run: |
-          uv run python scripts/rebuild_nowcast_year.py --year ${{ matrix.year }} --stage tables
+          uv run python scripts/rebuild_nowcast_year.py --year ${{ matrix.year }} --stage tables ${FAMILY:+--family "$FAMILY"}
 
       - name: Keep the tables
         if: always()
@@ -99,8 +105,9 @@ jobs:
           CENSUS_API_KEY: ${{ secrets.CENSUS_API_KEY }}
           EIA_API_KEY: ${{ secrets.EIA_API_KEY }}
           USDA_Quickstats: ${{ secrets.USDA_QUICKSTATS }}
+          FAMILY: ${{ github.event.inputs.family }}
         run: |
-          uv run python scripts/rebuild_nowcast_year.py --year ${{ matrix.year }} --stage ghg
+          uv run python scripts/rebuild_nowcast_year.py --year ${{ matrix.year }} --stage ghg ${FAMILY:+--family "$FAMILY"}
 
       - name: Keep the Energy and GHG FBS
         if: always()
