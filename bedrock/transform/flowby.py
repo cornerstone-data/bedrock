@@ -864,6 +864,10 @@ class _FlowBy(pd.DataFrame):
                     download_sources_ok=download_sources_ok,
                 )
                 attributed_fb = fb.proportionally_attribute(attribution_fbs)
+                if _nested_source_retains_sets(step_config):
+                    attributed_fb = attributed_fb.split_by_nested_activity_sets(
+                        attribution_fbs
+                    )
 
             elif attribution_method == 'multiplication':
                 log.info(f"Multiplying {self.full_name} by {attribution_name}")
@@ -1096,7 +1100,8 @@ class _FlowBy(pd.DataFrame):
         # sector -- e.g. splitting a NIPA PCE line by that line's own rows of
         # the PCE bridge, instead of by the bridge summed over every line.
         attribute_on = (attribution_config or self.config).get('attribute_on') or []
-        retain_activity_columns = any(
+        retain_nested_sets = bool(config.get('retain_nested_activity_sets'))
+        retain_activity_columns = retain_nested_sets or any(
             col in ('ActivityProducedBy', 'ActivityConsumedBy') for col in attribute_on
         )
 
@@ -1144,6 +1149,30 @@ class _FlowBy(pd.DataFrame):
             attribution_fbs.config['geoscale'] = geoscale
 
         return attribution_fbs
+
+    def split_by_nested_activity_sets(self: FB, nested: 'FlowBySector') -> FB:
+        """Split attributed sector amounts by nested activity-set shares.
+
+        Parent proportional attribution uses the nested source summed over
+        sets, so each sector keeps its parent ``FlowAmount``. This pass
+        writes parent-relative ``MetaSources`` and, for NEU, the nested
+        fuel ``ActivityProducedBy``.
+        """
+        nested_source = str(getattr(nested, 'full_name', '') or '').split(
+            NAME_SEP_CHAR, maxsplit=1
+        )[0]
+        split = split_attributed_rows_by_nested_sets(
+            pd.DataFrame(self),
+            pd.DataFrame(nested),
+            nested_source=nested_source,
+            stamp_nested_activity=nested_source.startswith('UMD_GHGIA_T_3_15'),
+        )
+        out = self.__class__(
+            split,
+            full_name=self.full_name,
+            config=self.config,
+        )
+        return out  # type: ignore[return-value]
 
     def harmonize_geoscale(
         self: 'FB', other: 'FlowBySector'
@@ -2057,6 +2086,154 @@ objects of these classes to return objects of these classes, as desired.
 For more information, see
 https://pandas.pydata.org/docs/development/extending.html
 """
+
+
+_NESTED_SET_MIN_PREFIX = 3
+
+
+def _nested_source_retains_sets(step_config: dict[str, Any]) -> bool:
+    """True when the nested attribution source opts into set retention."""
+    attribution_source = step_config.get('attribution_source')
+    if not isinstance(attribution_source, dict) or not attribution_source:
+        return False
+    nested_config = next(iter(attribution_source.values()))
+    return bool(
+        isinstance(nested_config, dict)
+        and nested_config.get('retain_nested_activity_sets')
+    )
+
+
+def _nested_set_name(meta: str, nested_source: str) -> str:
+    prefix = f'{nested_source}{NAME_SEP_CHAR}'
+    text = str(meta)
+    if text.startswith(prefix):
+        return text[len(prefix) :]
+    return text.rsplit(NAME_SEP_CHAR, maxsplit=1)[-1]
+
+
+def _baked_parent_meta(parent_meta: str, nested_set: str) -> str:
+    """Parent-relative MetaSources: NEU drops ``.emissions``; soils append."""
+    parent = str(parent_meta)
+    emissions = f'{NAME_SEP_CHAR}emissions'
+    if parent.endswith(emissions):
+        return parent[: -len('emissions')] + nested_set
+    return f'{parent}{NAME_SEP_CHAR}{nested_set}'
+
+
+def _sector_column(df: pd.DataFrame) -> str:
+    if 'SectorProducedBy' in df.columns and df['SectorProducedBy'].notna().any():
+        return 'SectorProducedBy'
+    return 'SectorConsumedBy'
+
+
+def _amount_table(rows: pd.DataFrame, sector_col: str, columns: str) -> pd.DataFrame:
+    table = rows.pivot_table(
+        index=sector_col,
+        columns=columns,
+        values='FlowAmount',
+        aggfunc='sum',
+        fill_value=0.0,
+        observed=True,
+    )
+    table.index = table.index.astype(str)
+    return table[table.sum(axis=1) > 0]
+
+
+def _mix_for_sector(sector: str, table: pd.DataFrame) -> pd.Series:
+    """Sector mix, else longest NAICS prefix (>= 3), else national mix."""
+    if sector in table.index:
+        row = table.loc[sector]
+        total = float(row.sum())
+        if total > 0:
+            return row / total
+    for length in range(len(sector) - 1, _NESTED_SET_MIN_PREFIX - 1, -1):
+        related = table[table.index.str.startswith(sector[:length])]
+        if not related.empty:
+            total_row = related.sum()
+            total = float(total_row.sum())
+            if total > 0:
+                return total_row / total
+    total_row = table.sum()
+    total = float(total_row.sum())
+    if total <= 0:
+        raise ValueError('Nested attribution source has no positive mix')
+    return total_row / total
+
+
+def split_attributed_rows_by_nested_sets(
+    attributed: pd.DataFrame,
+    nested: pd.DataFrame,
+    *,
+    nested_source: str,
+    stamp_nested_activity: bool,
+) -> pd.DataFrame:
+    """Split each attributed row by that sector's nested activity-set shares.
+
+    Sector totals stay equal to the parent attributed amounts. Nested set
+    identity is ``MetaSources = {nested_source}.{activity_set}``.
+    """
+    if attributed.empty:
+        return attributed
+    if nested.empty or 'MetaSources' not in nested.columns:
+        raise ValueError(
+            f'{nested_source}: nested attribution source has no MetaSources'
+        )
+
+    sector_col = _sector_column(attributed)
+    nested_sector = _sector_column(nested)
+    nested = nested.copy()
+    nested['_nested_set'] = nested['MetaSources'].map(
+        lambda meta: _nested_set_name(str(meta), nested_source)
+    )
+    set_table = _amount_table(nested, nested_sector, '_nested_set')
+    if set_table.empty:
+        raise ValueError(f'{nested_source}: nested attribution source is empty')
+
+    activity_tables: dict[str, pd.DataFrame] = {}
+    if stamp_nested_activity and 'ActivityProducedBy' in nested.columns:
+        for set_name, set_rows in nested.groupby('_nested_set', observed=True):
+            activity_tables[str(set_name)] = _amount_table(
+                set_rows, nested_sector, 'ActivityProducedBy'
+            )
+
+    new_rows: list[pd.Series] = []
+    for _, row in attributed.iterrows():
+        sector = str(row[sector_col])
+        set_mix = _mix_for_sector(sector, set_table)
+        parent_amount = float(row['FlowAmount'])
+        for nested_set, set_share in set_mix.items():
+            share = float(set_share)
+            if share <= 0:
+                continue
+            set_amount = parent_amount * share
+            activity_mix: pd.Series | None = None
+            if stamp_nested_activity and str(nested_set) in activity_tables:
+                table = activity_tables[str(nested_set)]
+                if not table.empty:
+                    activity_mix = _mix_for_sector(sector, table)
+            if activity_mix is None:
+                out = row.copy()
+                out['MetaSources'] = _baked_parent_meta(
+                    str(row['MetaSources']), str(nested_set)
+                )
+                out['FlowAmount'] = set_amount
+                new_rows.append(out)
+                continue
+            for activity, activity_share in activity_mix.items():
+                a_share = float(activity_share)
+                if a_share <= 0:
+                    continue
+                out = row.copy()
+                out['MetaSources'] = _baked_parent_meta(
+                    str(row['MetaSources']), str(nested_set)
+                )
+                out['ActivityProducedBy'] = activity
+                out['FlowAmount'] = set_amount * a_share
+                new_rows.append(out)
+
+    if not new_rows:
+        return attributed.iloc[0:0].copy()
+    return pd.DataFrame(new_rows).reset_index(drop=True)
 
 
 class _FlowBySeries(pd.Series):

@@ -32,7 +32,7 @@ UMD_GHGIA_T_2_S1.direct,Soda Ash Production,Carbon dioxide,co2_soda_ash_producti
 UMD_GHGIA_T_2_S1.direct,Titanium Dioxide Production,Carbon dioxide,co2_titanium_dioxide_production,mapped,
 UMD_GHGIA_T_2_S1.direct,Wastewater Treatment,Methane,ch4_wastewater_treatment,mapped,
 UMD_GHGIA_T_2_S1.direct,Wastewater Treatment,Nitrous oxide,n2o_wastewater_treatment,mapped,
-UMD_GHGIA_T_7_5.domestic_effluent,*,Methane,ch4_wastewater_treatment,mapped,"Table 7-5 rows; T_2_S1 rows above kept for FBS built before the split"
+UMD_GHGIA_T_7_5.domestic_effluent,*,Methane,ch4_wastewater_treatment,mapped,Table 7-5 rows; T_2_S1 rows above kept for FBS built before the split
 UMD_GHGIA_T_7_5.domestic_effluent,*,Nitrous oxide,n2o_wastewater_treatment,mapped,
 UMD_GHGIA_T_7_5.domestic_treatment_ch4,*,Methane,ch4_wastewater_treatment,mapped,septic systems (households) and centralized treatment shared by UMD_GHGIA_T_A5_19_S10
 UMD_GHGIA_T_7_5.domestic_treatment_n2o,*,Nitrous oxide,n2o_wastewater_treatment,mapped,septic systems (households) and centralized treatment shared by UMD_GHGIA_T_A5_19_S14
@@ -83,7 +83,6 @@ UMD_GHGIA_T_3_8.petroleum_fuels_gasoline_light_duty_trucks,*,Carbon dioxide,co2_
 UMD_GHGIA_T_3_8.petroleum_fuels_gasoline_trucks,*,Carbon dioxide,co2_transportation_motor_gasoline,mapped,
 UMD_GHGIA_T_3_8.direct_jet,Commercial Aircraft,Carbon dioxide,co2_transportation_jet_fuel,mapped,
 UMD_GHGIA_T_3_8.direct_jet,Military Aircraft,Carbon dioxide,co2_transportation_jet_fuel,mapped,
-UMD_GHGIA_T_3_8.direct_jet,General Aviation Aircraft,Carbon dioxide,co2_transportation_jet_fuel; co2_transportation_aviation_gasoline,bundled,method YAML renames both GA jet fuel and GA aviation gasoline to General Aviation Aircraft
 UMD_GHGIA_T_3_8.direct_lpg,*,Carbon dioxide,co2_transportation_lpg,mapped,
 UMD_GHGIA_T_3_8.direct_ng,*,Carbon dioxide,co2_transportation_natural_gas,mapped,includes pipeline fuel
 UMD_GHGIA_T_3_8.lng_liquefaction,*,Carbon dioxide,co2_transportation_natural_gas,mapped,check: LNG liquefaction may sit outside ceda transport NG
@@ -121,11 +120,6 @@ UMD_GHGIA_T_3_4.non_manufacturing_natural_gas,*,Carbon dioxide,co2_commercial_na
 UMD_GHGIA_T_3_4.petroleum_commercial,*,Carbon dioxide,co2_commercial_petrol,mapped,
 UMD_GHGIA_T_3_12.residential_non_co2_direct,*,Methane,ch4_stationary_combustion_residential,mapped,"wood, residential and commercial"
 UMD_GHGIA_T_3_12.residential_non_co2_direct,*,Nitrous oxide,n2o_stationary_combustion_residential,mapped,"wood, residential and commercial"
-UMD_GHGIA_T_3_12.residential_commercial_non_co2,Natural Gas Residential and Commercial,Methane,ch4_stationary_combustion_residential; ch4_stationary_combustion_commercial_natural_gas,bundled,residential and commercial in one line
-UMD_GHGIA_T_3_12.residential_commercial_non_co2,Petroleum Residential and Commercial,Methane,ch4_stationary_combustion_residential; ch4_stationary_combustion_commercial_fuel_oil,bundled,residential and commercial in one line
-UMD_GHGIA_T_3_12.residential_commercial_non_co2,Natural Gas Residential and Commercial,Nitrous oxide,n2o_stationary_combustion_residential; n2o_stationary_combustion_commercial_natural_gas,bundled,residential and commercial in one line
-UMD_GHGIA_T_3_12.residential_commercial_non_co2,Petroleum Residential and Commercial,Nitrous oxide,n2o_stationary_combustion_residential; n2o_stationary_combustion_commercial_fuel_oil,bundled,residential and commercial in one line
-UMD_GHGIA_T_3_14.emissions,*,Carbon dioxide,co2_non_energy_fuels_coal_coke; co2_non_energy_fuels_natural_gas; co2_non_energy_fuels_petrol; co2_non_energy_fuels_transport,bundled,NEU is one line; ceda splits by fuel
 UMD_GHGIA_T_3_25,*,Methane,ch4_petroleum_systems,mapped,
 UMD_GHGIA_T_3_26,*,Carbon dioxide,co2_petroleum_systems,mapped,
 UMD_GHGIA_T_3_28,*,Methane,ch4_natural_gas_systems,mapped,
@@ -134,8 +128,6 @@ UMD_GHGIA_T_3_29,*,Carbon dioxide,co2_natural_gas_systems,mapped,
 UMD_GHGIA_T_5_3,*,Methane,ch4_enteric_fermentation,mapped,
 UMD_GHGIA_T_5_6,*,Methane,ch4_manure_management,mapped,
 UMD_GHGIA_T_5_6,*,Nitrous oxide,n2o_manure_management,mapped,
-UMD_GHGIA_T_5_10.direct,*,Nitrous oxide,n2o_agricultural_soil_management_cropland_fertilizer; n2o_agricultural_soil_management_cropland_mineralization_and_other; n2o_agricultural_soil_management_grassland,bundled,"split lives in nested attribution (EPA_GHGI_T_5_18), not in MetaSources"
-UMD_GHGIA_T_5_10.indirect,*,Nitrous oxide,n2o_agricultural_soil_management_cropland_fertilizer; n2o_agricultural_soil_management_cropland_mineralization_and_other; n2o_agricultural_soil_management_grassland,bundled,"split lives in nested attribution (EPA_GHGI_T_5_19), not in MetaSources"
 UMD_GHGIA_T_4_31,*,Carbon dioxide,co2_petrochemical_production,mapped,
 UMD_GHGIA_T_4_33,*,HFC-23,hfc_23_hcfc_22_production,mapped,
 UMD_GHGIA_T_4_50,*,Carbon tetrafluoride,pfc_cf4_aluminum_production,mapped,
@@ -195,17 +187,17 @@ UMD_GHGIA_T_4_60.foams,*,Carbon dioxide,,no_ceda_source,no ceda ODS source for t
 UMD_GHGIA_T_A5_5_2,*,HFC-23,,no_ceda_source,no ceda ODS source for this gas
 UMD_GHGIA_T_A5_5_2,*,Carbon tetrafluoride,,no_ceda_source,no ceda ODS source for this gas
 UMD_GHGIA_T_A5_5_2,*,Carbon dioxide,,no_ceda_source,no ceda ODS source for this gas
-UMD_GHGIA_T_5_10.direct,EPA_GHGI_T_5_18.fertilizer_use,Nitrous oxide,n2o_agricultural_soil_management_cropland_fertilizer,mapped,"synthetic fertilizer, organic amendment, residue N"
-UMD_GHGIA_T_5_10.direct,EPA_GHGI_T_5_18.cropland,Nitrous oxide,n2o_agricultural_soil_management_cropland_mineralization_and_other,mapped,mineralization and drained organic soils
-UMD_GHGIA_T_5_10.direct,EPA_GHGI_T_5_18.pasture,Nitrous oxide,n2o_agricultural_soil_management_grassland,mapped,
-UMD_GHGIA_T_5_10.indirect,EPA_GHGI_T_5_19.fertilizer_use,Nitrous oxide,n2o_agricultural_soil_management_cropland_fertilizer,mapped,"check: indirect cropland N2O (volatilization, leaching) assumed to sit in ceda cropland fertilizer"
-UMD_GHGIA_T_5_10.indirect,EPA_GHGI_T_5_19.pasture,Nitrous oxide,n2o_agricultural_soil_management_grassland,mapped,
-UMD_GHGIA_T_3_14.emissions,EPA_GHGI_T_3_25.coal,Carbon dioxide,co2_non_energy_fuels_coal_coke,mapped,
-UMD_GHGIA_T_3_14.emissions,EPA_GHGI_T_3_25.petroleum_neu_asphalt,Carbon dioxide,co2_non_energy_fuels_petrol,mapped,
-UMD_GHGIA_T_3_14.emissions,EPA_GHGI_T_3_25.petroleum_neu_hgl,Carbon dioxide,co2_non_energy_fuels_petrol,mapped,
-UMD_GHGIA_T_3_14.emissions,EPA_GHGI_T_3_25.petroleum_neu,Carbon dioxide,co2_non_energy_fuels_petrol,mapped,
-UMD_GHGIA_T_3_14.emissions,EPA_GHGI_T_3_25.natural_gas_neu,Carbon dioxide,co2_non_energy_fuels_natural_gas,mapped,
-UMD_GHGIA_T_3_14.emissions,EPA_GHGI_T_3_25.transportation_lubricants,Carbon dioxide,co2_non_energy_fuels_transport,mapped,
+UMD_GHGIA_T_5_10.direct.fertilizer_use,Direct Agricultural Soil Management,Nitrous oxide,n2o_agricultural_soil_management_cropland_fertilizer,mapped,"synthetic fertilizer, organic amendment, residue N"
+UMD_GHGIA_T_5_10.direct.cropland,Direct Agricultural Soil Management,Nitrous oxide,n2o_agricultural_soil_management_cropland_mineralization_and_other,mapped,mineralization and drained organic soils
+UMD_GHGIA_T_5_10.direct.pasture,Direct Agricultural Soil Management,Nitrous oxide,n2o_agricultural_soil_management_grassland,mapped,
+UMD_GHGIA_T_5_10.indirect.fertilizer_use,Indirect Agricultural Soil Management,Nitrous oxide,n2o_agricultural_soil_management_cropland_fertilizer,mapped,"check: indirect cropland N2O (volatilization, leaching) assumed to sit in ceda cropland fertilizer"
+UMD_GHGIA_T_5_10.indirect.pasture,Indirect Agricultural Soil Management,Nitrous oxide,n2o_agricultural_soil_management_grassland,mapped,
+UMD_GHGIA_T_3_14.coal,*,Carbon dioxide,co2_non_energy_fuels_coal_coke,mapped,
+UMD_GHGIA_T_3_14.petroleum_neu_asphalt,*,Carbon dioxide,co2_non_energy_fuels_petrol,mapped,
+UMD_GHGIA_T_3_14.petroleum_neu_hgl,*,Carbon dioxide,co2_non_energy_fuels_petrol,mapped,
+UMD_GHGIA_T_3_14.petroleum_neu,*,Carbon dioxide,co2_non_energy_fuels_petrol,mapped,
+UMD_GHGIA_T_3_14.natural_gas_neu,*,Carbon dioxide,co2_non_energy_fuels_natural_gas,mapped,
+UMD_GHGIA_T_3_14.transportation_lubricants,*,Carbon dioxide,co2_non_energy_fuels_transport,mapped,
 UMD_GHGIA_T_3_8.direct_jet,General Aviation Aircraft Aviation Gasoline,Carbon dioxide,co2_transportation_aviation_gasoline,mapped,
 UMD_GHGIA_T_3_8.direct_jet,General Aviation Aircraft Jet Fuel,Carbon dioxide,co2_transportation_jet_fuel,mapped,
 UMD_GHGIA_T_3_12.residential_commercial_non_co2,Natural Gas Residential,Methane,ch4_stationary_combustion_residential,mapped,household sectors (F01*)
