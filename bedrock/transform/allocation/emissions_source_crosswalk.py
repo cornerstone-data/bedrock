@@ -1,9 +1,9 @@
-"""Draft helpers: FBS -> ceda EmissionsSource tagging for USA ES export.
+"""FBS -> ceda EmissionsSource tagging for USA ES export.
 
-Used by :mod:`bedrock.transform.allocation.emissions_source_E` (#1134 draft).
-Crosswalk-only: no nested-split shares CSV. Soils / NEU / aviation / res-com
-stay on lumped ``ActivityProducedBy`` until method bake-in or shares land.
-HFC speciation is logic-only (no CSV).
+Used by :mod:`bedrock.transform.allocation.emissions_source_E`. Crosswalk
+keys are ``MetaSources x ActivityProducedBy x Flowable``. Year-method
+bake-in supplies soils, NEU, general aviation, and res/com grain on those
+keys. HFC speciation is logic-only (no CSV).
 
 Crosswalk CSV (source of truth for review):
 ``bedrock/analysis/emissions_source_crosswalk/fbs_to_ceda_emissions_source.csv``.

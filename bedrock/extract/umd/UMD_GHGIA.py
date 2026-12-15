@@ -1282,6 +1282,30 @@ def assign_lng_liquefaction_gas(
     return fba
 
 
+def rewrite_residential_commercial_activity(
+    fb: pd.DataFrame, **_kwargs: Any
+) -> pd.DataFrame:
+    """Stamp residential vs commercial names after T_3_12 attribution.
+
+    Household sectors (``F01*``) take ``{fuel} Residential``. Every other
+    sector takes ``{fuel} Commercial``. Coal stays ``Coal Residential and
+    Commercial``; CEDA has no commercial coal source for these gases.
+    """
+    if 'ActivityProducedBy' not in fb.columns or 'SectorProducedBy' not in fb.columns:
+        return fb
+    activity = fb['ActivityProducedBy'].astype(str)
+    household = fb['SectorProducedBy'].astype(str).str.startswith('F01')
+    fuels = {
+        'Natural Gas Residential and Commercial': 'Natural Gas',
+        'Petroleum Residential and Commercial': 'Petroleum',
+    }
+    for lumped, fuel in fuels.items():
+        mask = activity == lumped
+        fb.loc[mask & household, 'ActivityProducedBy'] = f'{fuel} Residential'
+        fb.loc[mask & ~household, 'ActivityProducedBy'] = f'{fuel} Commercial'
+    return fb
+
+
 def prepare_facilities_mobile_combustion(
     fba: FlowByActivity, **_kwargs: Any
 ) -> FlowByActivity:

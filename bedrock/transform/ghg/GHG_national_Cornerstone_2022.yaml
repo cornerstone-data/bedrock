@@ -399,6 +399,7 @@ source_names:
         attribution_method: proportional
         attribution_source:
           EPA_GHGI_T_5_18:
+            retain_nested_activity_sets: true
             year: *epa_ghgi_year
             activity_to_sector_mapping: EPA_GHGI_Cornerstone
             fedefl_mapping: GHGI_AR5_100
@@ -461,6 +462,7 @@ source_names:
         attribution_method: proportional
         attribution_source:
           EPA_GHGI_T_5_19:
+            retain_nested_activity_sets: true
             year: *epa_ghgi_year
             activity_to_sector_mapping: EPA_GHGI_Cornerstone
             fedefl_mapping: GHGI_AR5_100
@@ -523,8 +525,8 @@ source_names:
       direct_jet:
         selection_fields:
           PrimaryActivity:
-            General Aviation Aircraft Aviation Gasoline: General Aviation Aircraft
-            General Aviation Aircraft Jet Fuel: General Aviation Aircraft
+            General Aviation Aircraft Aviation Gasoline: General Aviation Aircraft Aviation Gasoline
+            General Aviation Aircraft Jet Fuel: General Aviation Aircraft Jet Fuel
             Commercial Aircraft Jet Fuel: Commercial Aircraft
             Military Aircraft Jet Fuel: Military Aircraft
         attribution_method: direct
@@ -947,6 +949,7 @@ source_names:
          attribution_source:
            # using co2 data to proportionally attribute to residential and commercial
            UMD_GHGIA_T_3_4: *umd_t_3_4
+         clean_fba_after_attribution: !script_function:UMD_GHGIA rewrite_residential_commercial_activity
 
 
 ## Other sources
@@ -975,6 +978,7 @@ source_names:
         attribution_method: proportional
         attribution_source:
           UMD_GHGIA_T_3_15:
+            retain_nested_activity_sets: true
             year: *ghgi_year
             activity_to_sector_mapping: UMD_GHGIA
             fedefl_mapping: UMD_GHGIA_AR5_100
