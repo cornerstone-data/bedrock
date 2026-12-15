@@ -2168,7 +2168,7 @@ def _mix_for_sector(
             row = row.sum()
         total = float(row.sum())
         if total > 0:
-            return cast(pd.Series, row / total)
+            return row / total
     rollups = (
         prefix_rollups if prefix_rollups is not None else _nested_prefix_rollups(table)
     )
@@ -2178,14 +2178,14 @@ def _mix_for_sector(
             total_row = rollups[prefix]
             total = float(total_row.sum())
             if total > 0:
-                return cast(pd.Series, total_row / total)
+                return total_row / total
     if national is not None:
         return national
-    total_row = table.sum()
+    total_row = table.sum(axis=0)
     total = float(total_row.sum())
     if total <= 0:
         raise ValueError('Nested attribution source has no positive mix')
-    return cast(pd.Series, total_row / total)
+    return total_row / total
 
 
 def split_attributed_rows_by_nested_sets(
