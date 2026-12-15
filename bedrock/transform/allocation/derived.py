@@ -398,6 +398,47 @@ def load_E_from_flowsa() -> pd.DataFrame:
     ``getFlowBySector`` can hit those sources and fail.
     """
     usa = get_usa_config()
+    E_usa = _load_E_by_gas_and_sector()
+
+    # Collapse across sectors (already in Cornerstone schema from
+    # map_fbs_sectors_to_model_schema).
+    if usa.implement_electricity_disaggregation:
+        target_columns = [str(sector) for sector in CORNERSTONE_INDUSTRIES_ELEC]
+    else:
+        target_columns = [str(sector) for sector in INDUSTRIES]
+    _warn_on_sectors_outside_model(E_usa, target_columns)
+    E_usa = E_usa.reindex(columns=target_columns, fill_value=0)
+    if usa.electricity_delivery_margin:
+        from bedrock.transform.eeio.electricity_delivery import (  # noqa: PLC0415
+            move_delivery_emissions,
+        )
+
+        E_usa = move_delivery_emissions(E_usa)
+
+    return E_usa
+
+
+#: The final demand column that carries households' own emissions in the GHG
+#: FBS: vehicles, home fuel use, septic systems, refrigerants.
+HOUSEHOLD_SECTOR = 'F01000'
+
+
+def load_household_direct_emissions() -> pd.Series[float]:
+    """Households' direct emissions by gas, kg CO2e (``e_h``).
+
+    The ``F01000`` column of the same GHG FBS as ``load_E_from_flowsa``, which
+    leaves it out of industry E. Zero for any gas households don't emit.
+    """
+    E_usa = _load_E_by_gas_and_sector()
+    if HOUSEHOLD_SECTOR not in E_usa.columns:
+        raise ValueError(f'the GHG FBS has no {HOUSEHOLD_SECTOR} emissions')
+    e_h = E_usa[HOUSEHOLD_SECTOR].astype(float)
+    e_h.name = HOUSEHOLD_SECTOR
+    return e_h
+
+
+def _load_E_by_gas_and_sector() -> pd.DataFrame:
+    """The GHG FBS as kg CO2e, gas x model sector, final demand columns kept."""
     fbs = _load_cornerstone_ghg_fbs_from_gcs(
         base_name=_select_cornerstone_ghg_fbs_base_name()
     )
@@ -464,24 +505,7 @@ def load_E_from_flowsa() -> pd.DataFrame:
     reverse['CH4_fossil'] = 'CH4'
     reverse['CH4_non_fossil'] = 'CH4'
     new_index = E_usa.index.map(lambda x: reverse.get(x, x))
-    E_usa = E_usa.groupby(new_index).agg('sum')
-
-    # Collapse across sectors (already in Cornerstone schema from
-    # map_fbs_sectors_to_model_schema).
-    if usa.implement_electricity_disaggregation:
-        target_columns = [str(sector) for sector in CORNERSTONE_INDUSTRIES_ELEC]
-    else:
-        target_columns = [str(sector) for sector in INDUSTRIES]
-    _warn_on_sectors_outside_model(E_usa, target_columns)
-    E_usa = E_usa.reindex(columns=target_columns, fill_value=0)
-    if usa.electricity_delivery_margin:
-        from bedrock.transform.eeio.electricity_delivery import (  # noqa: PLC0415
-            move_delivery_emissions,
-        )
-
-        E_usa = move_delivery_emissions(E_usa)
-
-    return E_usa
+    return E_usa.groupby(new_index).agg('sum')
 
 
 def _warn_on_sectors_outside_model(
