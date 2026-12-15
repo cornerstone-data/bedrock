@@ -393,6 +393,22 @@ def derive_footprint_parts_usa() -> FootprintParts:
 
 
 @functools.cache
+def derive_ceda_import_shares_usa() -> pd.DataFrame:
+    """Where US imports come from: ceda's values and shares by commodity, country
+    and use (intermediate, final, total). Long table, checked (#1365)."""
+    from bedrock.transform.eeio.import_emission_factors import (  # noqa: PLC0415
+        build_import_shares,
+    )
+    from bedrock.utils.config.usa_config import get_usa_config  # noqa: PLC0415
+
+    return build_import_shares(
+        _ceda_us_files().import_shares,
+        year=get_usa_config().model_base_year,
+        like=derive_B_usa(),
+    )
+
+
+@functools.cache
 def derive_consumption_footprint_usa() -> pd.Series[float]:
     """US consumption footprint by gas, kg CO2e, before household direct (#1365).
 

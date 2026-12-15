@@ -105,3 +105,6 @@ dev/null/
 # grade wrote 19MB across two files -- and they are stale the moment the run
 # ends. Keep the findings in an About_*.md and the numbers in a CSV instead.
 *.log
+
+# Built model releases (bedrock.publish.release.cli)
+bedrock/publish/output/
