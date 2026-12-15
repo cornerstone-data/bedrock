@@ -1161,9 +1161,10 @@ class _FlowBy(pd.DataFrame):
         nested_source = str(getattr(nested, 'full_name', '') or '').split(
             NAME_SEP_CHAR, maxsplit=1
         )[0]
+        # Plain DataFrame: _FlowBy subclass breaks pivot_table/dropna in the split.
         split = split_attributed_rows_by_nested_sets(
-            self,
-            nested,
+            pd.DataFrame(self),
+            pd.DataFrame(nested),
             nested_source=nested_source,
             stamp_nested_activity=nested_source.startswith('UMD_GHGIA_T_3_15'),
         )
