@@ -8,7 +8,7 @@ import os
 import posixpath
 import re
 from functools import partial, reduce
-from typing import TYPE_CHECKING, Any, Literal, TypeVar
+from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
 
 import esupy.dqi
 import esupy.processed_data_mgmt
@@ -1172,7 +1172,7 @@ class _FlowBy(pd.DataFrame):
             full_name=self.full_name,
             config=self.config,
         )
-        return out  # type: ignore[return-value]
+        return out
 
     def harmonize_geoscale(
         self: 'FB', other: 'FlowBySector'
@@ -2164,9 +2164,11 @@ def _mix_for_sector(
     """Sector mix, else longest NAICS prefix (>= 3), else national mix."""
     if sector in table.index:
         row = table.loc[sector]
+        if isinstance(row, pd.DataFrame):
+            row = row.sum()
         total = float(row.sum())
         if total > 0:
-            return row / total
+            return cast(pd.Series, row / total)
     rollups = (
         prefix_rollups if prefix_rollups is not None else _nested_prefix_rollups(table)
     )
@@ -2176,14 +2178,14 @@ def _mix_for_sector(
             total_row = rollups[prefix]
             total = float(total_row.sum())
             if total > 0:
-                return total_row / total
+                return cast(pd.Series, total_row / total)
     if national is not None:
         return national
     total_row = table.sum()
     total = float(total_row.sum())
     if total <= 0:
         raise ValueError('Nested attribution source has no positive mix')
-    return total_row / total
+    return cast(pd.Series, total_row / total)
 
 
 def split_attributed_rows_by_nested_sets(
@@ -2254,7 +2256,8 @@ def split_attributed_rows_by_nested_sets(
             )
 
     new_rows: list[dict[str, Any]] = []
-    for base in attributed.to_dict('records'):
+    for record in attributed.to_dict('records'):
+        base = cast(dict[str, Any], record)
         sector = str(base[sector_col])
         parent_meta = str(base['MetaSources'])
         parent_amount = float(base['FlowAmount'])
@@ -2279,7 +2282,7 @@ def split_attributed_rows_by_nested_sets(
                     )
                 activity_mix = activity_mix_by_sector[cache_key]
             if activity_mix is None:
-                out = base.copy()
+                out = dict(base)
                 out['MetaSources'] = _baked_parent_meta(parent_meta, set_key)
                 out['FlowAmount'] = set_amount
                 new_rows.append(out)
@@ -2288,7 +2291,7 @@ def split_attributed_rows_by_nested_sets(
                 a_share = float(activity_share)
                 if a_share <= 0:
                     continue
-                out = base.copy()
+                out = dict(base)
                 out['MetaSources'] = _baked_parent_meta(parent_meta, set_key)
                 out['ActivityProducedBy'] = activity
                 out['FlowAmount'] = set_amount * a_share
