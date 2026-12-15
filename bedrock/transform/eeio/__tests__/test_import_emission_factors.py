@@ -12,6 +12,13 @@ import pandas as pd
 import pytest
 
 from bedrock.transform.eeio import import_emission_factors as ief
+from bedrock.transform.eeio.footprint import (
+    compute_consumption_footprint,
+    compute_footprint_parts,
+    compute_M_d,
+    compute_M_mi,
+    compute_M_with_imports,
+)
 from bedrock.transform.eeio.import_emission_factors import (
     ImportEmissionFactorError,
     accepted_snapshot_keys,
@@ -21,10 +28,7 @@ from bedrock.transform.eeio.import_emission_factors import (
     check_footprint_against_reference,
     check_M_against_reference,
     check_metadata,
-    consumption_footprint,
-    domestic_M,
     load_import_emission_factor_files,
-    rebuild_M,
 )
 from bedrock.utils.config.usa_config import USAConfig
 from bedrock.utils.emissions.ghg import GHG
@@ -350,7 +354,7 @@ def _read(table: pd.DataFrame | None = None) -> ta.Any:
         _table() if table is None else table,
         year=YEAR,
         like=B,
-        domestic=lambda: domestic_M(us),
+        domestic=lambda: compute_M_d(B=us.B, A_d=us.A_dom),
     )
     return ta.cast(ta.Any, SimpleNamespace(**us._asdict(), M_m=factors.M_m))
 
@@ -370,8 +374,8 @@ def _bump(M: pd.DataFrame, gas: str, sector: str, delta: float) -> pd.DataFrame:
 
 def test_rebuild_m_is_domestic_plus_imported() -> None:
     factors = _read()
-    M = rebuild_M(
-        B=factors.B, M_m=factors.M_m, A_imp=factors.A_imp, A_dom=factors.A_dom
+    M = compute_M_with_imports(
+        B=factors.B, M_m=factors.M_m, A_m=factors.A_imp, A_d=factors.A_dom
     )
     L = np.linalg.inv(np.eye(len(SECTORS)) - factors.A_dom.to_numpy())
     expected = (factors.B.to_numpy() + factors.M_m.to_numpy() @ factors.A_imp) @ L
@@ -382,8 +386,8 @@ def test_rebuild_m_is_domestic_plus_imported() -> None:
 
 def test_reference_gap_names_gas_and_sector() -> None:
     factors = _read()
-    M = rebuild_M(
-        B=factors.B, M_m=factors.M_m, A_imp=factors.A_imp, A_dom=factors.A_dom
+    M = compute_M_with_imports(
+        B=factors.B, M_m=factors.M_m, A_m=factors.A_imp, A_d=factors.A_dom
     )
     off = _bump(M, 'HFCs', '221100', 1e-6)
     with pytest.raises(ImportEmissionFactorError, match=r'HFCs: 1 sectors.*221100'):
@@ -392,8 +396,8 @@ def test_reference_gap_names_gas_and_sector() -> None:
 
 def test_reference_within_tolerance_passes() -> None:
     factors = _read()
-    M = rebuild_M(
-        B=factors.B, M_m=factors.M_m, A_imp=factors.A_imp, A_dom=factors.A_dom
+    M = compute_M_with_imports(
+        B=factors.B, M_m=factors.M_m, A_m=factors.A_imp, A_d=factors.A_dom
     )
     off = _bump(M, 'CO2', '42ELEC', 1e-12)
     assert check_M_against_reference(M, _reference(off)) <= 1e-10
@@ -401,8 +405,8 @@ def test_reference_within_tolerance_passes() -> None:
 
 def test_reference_missing_sector_raises() -> None:
     factors = _read()
-    M = rebuild_M(
-        B=factors.B, M_m=factors.M_m, A_imp=factors.A_imp, A_dom=factors.A_dom
+    M = compute_M_with_imports(
+        B=factors.B, M_m=factors.M_m, A_m=factors.A_imp, A_d=factors.A_dom
     )
     reference = _reference(M)
     with pytest.raises(ImportEmissionFactorError, match="reference usa_M.*'42ELEC'"):
@@ -455,15 +459,22 @@ def test_final_demand_sectors_are_checked() -> None:
 
 def _footprint() -> tuple[pd.Series[float], ta.Any]:
     factors = _read()
-    M = rebuild_M(
-        B=factors.B, M_m=factors.M_m, A_imp=factors.A_imp, A_dom=factors.A_dom
+    M = compute_M_with_imports(
+        B=factors.B, M_m=factors.M_m, A_m=factors.A_imp, A_d=factors.A_dom
     )
     M_m_fd = build_import_emission_factors(
         _table(), year=YEAR, like=B, domestic=_no_domestic
     ).M_m_fd
     assert M_m_fd is not None
     y = build_us_final_demand(_ceda_final_demand(), METADATA, B)
-    return consumption_footprint(M=M, M_m_fd=M_m_fd, y=y), (M, M_m_fd, y)
+    parts = compute_footprint_parts(
+        M_d=compute_M_d(B=factors.B, A_d=factors.A_dom),
+        M_mi=compute_M_mi(M_m=factors.M_m, A_m=factors.A_imp, A_d=factors.A_dom),
+        M_m_fd=M_m_fd,
+        y_d=y.y_c_d,
+        y_m=y.y_c_m,
+    )
+    return compute_consumption_footprint(parts), (M, M_m_fd, y)
 
 
 def _footprint_reference(footprint: pd.Series[float]) -> pd.DataFrame:

@@ -43,7 +43,6 @@ import pandas as pd
 from bedrock.utils.io.gcp import GCS_CORNERSTONE, download_gcs_file_if_not_exists
 from bedrock.utils.io.gcp_paths import gcs_extract_input_path
 from bedrock.utils.io.local_extract_input_data import local_extract_input_dir
-from bedrock.utils.math.formulas import compute_L_matrix, compute_M_matrix
 
 logger = logging.getLogger(__name__)
 
@@ -413,18 +412,6 @@ def build_us_matrices(
     return CedaUSMatrices(A_imp=A_imp, A_dom=A_dom, B=B)
 
 
-def domestic_M(matrices: CedaUSMatrices) -> pd.DataFrame:
-    """US ``M_d = B (I - A_dom)^-1`` on ceda's US matrices."""
-    return compute_M_matrix(B=matrices.B, L=compute_L_matrix(A=matrices.A_dom))
-
-
-def rebuild_M(
-    *, B: pd.DataFrame, M_m: pd.DataFrame, A_imp: pd.DataFrame, A_dom: pd.DataFrame
-) -> pd.DataFrame:
-    """US ``M = (B + M_m A_imp) (I - A_dom)^-1``: domestic plus imported."""
-    return compute_M_matrix(B=B + M_m @ A_imp, L=compute_L_matrix(A=A_dom))
-
-
 def check_M_against_reference(M: pd.DataFrame, reference: pd.DataFrame) -> float:
     """Raise unless ``M`` equals ceda's ``usa_M`` to :data:`REBUILD_ATOL`.
 
@@ -507,18 +494,6 @@ def build_us_final_demand(
         y_c_m=out['y_c']['imported'],
         y_nab=out['y_nab']['domestic'],
     )
-
-
-def consumption_footprint(
-    *, M: pd.DataFrame, M_m_fd: pd.DataFrame, y: CedaUSFinalDemand
-) -> pd.Series[float]:
-    """US consumption footprint by gas, kg CO2e, without household direct emissions.
-
-    ``M y_c,d + M_m_fd y_c,m``: emissions of domestic and imported inputs to
-    goods made in the US for US consumers, plus emissions of imports US consumers
-    buy directly (EPA 600/R-23/319, Appendix C, equations 7-9 without ``h_h``).
-    """
-    return M @ y.y_c_d + M_m_fd @ y.y_c_m
 
 
 def check_footprint_against_reference(
