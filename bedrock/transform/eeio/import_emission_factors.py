@@ -18,9 +18,12 @@ the result as an ordinary extract input to
   international air and water CO2 to ``B``, and differs in 8 domestic rows.
   With bedrock's own matrices, US ``N`` misses ceda's by a median 2.2% and up to
   44% (cornerstone-data/ceda ``docs/methodology/us-import-emission-factors.md``).
+- ``US_y_c`` and ``US_y_nab`` (parquet): ceda's US final demand, which goes with
+  its A. ``y_c`` is households, investment and government, split into domestic
+  and imported; ``y_nab`` is domestic only and includes exports.
 - ``US_import_emission_factors_reference`` (csv): ceda's US ``M`` (``usa_M``) and
-  US consumption footprint. Bedrock's ``M`` must rebuild ``usa_M`` to
-  :data:`REBUILD_ATOL`.
+  US consumption footprint by gas. Bedrock's ``M`` must rebuild ``usa_M`` to
+  :data:`REBUILD_ATOL`, and its footprint ceda's to :data:`FOOTPRINT_RTOL`.
 
 Every check raises :class:`ImportEmissionFactorError`, naming the mismatch, so a
 build never runs on factors made for a different model.
@@ -53,6 +56,17 @@ MATRIX_STEMS: dict[str, str] = {
     'A_dom': 'US_domestic_A',
     'B': 'US_B',
 }
+#: Final demand vector -> (file stem, the columns it must have).
+FINAL_DEMAND_STEMS: dict[str, tuple[str, tuple[str, ...]]] = {
+    'y_c': ('US_y_c', ('domestic', 'imported')),
+    'y_nab': ('US_y_nab', ('domestic',)),
+}
+#: Metadata total -> (vector, column) it must equal.
+FINAL_DEMAND_SUMS: dict[str, tuple[str, str]] = {
+    'y_c_domestic_sum': ('y_c', 'domestic'),
+    'y_c_imported_sum': ('y_c', 'imported'),
+    'y_nab_sum': ('y_nab', 'domestic'),
+}
 
 CSV_COLUMNS: tuple[str, ...] = (
     'Sector',
@@ -67,6 +81,7 @@ CSV_COLUMNS: tuple[str, ...] = (
 )
 REFERENCE_COLUMNS: tuple[str, ...] = ('kind', 'Sector', 'Flowable', 'FlowAmount')
 REFERENCE_M = 'usa_M'
+REFERENCE_FOOTPRINT = 'usa_consumption_footprint'
 METADATA_KEYS: tuple[str, ...] = (
     'ceda_sha',
     'bedrock_snapshot_key',
@@ -75,13 +90,18 @@ METADATA_KEYS: tuple[str, ...] = (
     'valuation',
     'build_check_passed',
     'published_rebuild_max_abs',
+    *FINAL_DEMAND_SUMS,
 )
-#: What each published matrix must be.
+#: What each published matrix and vector must be.
 MATRIX_METADATA: dict[str, str] = {
     'a_imp_source': 'ceda_A3_port',
     'a_imp_valuation': 'us_port_value',
     'a_dom_source': 'ceda_A1',
     'b_source': 'ceda_B_US',
+    'y_domestic_valuation': 'producer',
+    'y_imported_valuation': 'us_port_value',
+    # ceda's footprint is M y_c: household direct emissions are added in bedrock.
+    'footprint_scope': 'M_times_y_c_no_household_direct',
 }
 
 UNIT = 'kg CO2e'
@@ -95,6 +115,9 @@ FINAL = 'final'
 #: Largest gap, kg CO2e per dollar, between bedrock's rebuilt US ``M`` and
 #: ceda's, by gas and sector. Also the most ceda's own rebuild may report.
 REBUILD_ATOL = 1e-10
+#: Largest relative gap, by gas, between bedrock's US footprint and ceda's, and
+#: between each final demand vector's total and the one in the metadata.
+FOOTPRINT_RTOL = 1e-10
 
 #: Sectors ceda drops because the US imports none of them and they have no
 #: inputs or emissions in ``Adom_USA`` and ``B_USA``. Customs duty is a tax on
@@ -127,10 +150,22 @@ class CedaUSMatrices(ta.NamedTuple):
     B: pd.DataFrame
 
 
+class CedaUSFinalDemand(ta.NamedTuple):
+    """ceda's US final demand by commodity, with the columns of bedrock's ``B``."""
+
+    #: Households, investment and government, from US producers. No exports.
+    y_c_d: pd.Series[float]
+    #: The same, bought from imports, at US port value.
+    y_c_m: pd.Series[float]
+    #: ``y_c_d`` plus exports: final demand on US producers.
+    y_nab: pd.Series[float]
+
+
 class CedaFiles(ta.NamedTuple):
     table: pd.DataFrame
     metadata: dict[str, ta.Any]
     matrices: dict[str, pd.DataFrame]
+    final_demand: dict[str, pd.DataFrame]
     reference: pd.DataFrame
 
 
@@ -161,10 +196,14 @@ def load_import_emission_factor_files(year: int, version: str) -> CedaFiles:
         key: pd.read_parquet(_local_file(year, f'{stem}_{tag}.parquet'))
         for key, stem in MATRIX_STEMS.items()
     }
+    final_demand = {
+        key: pd.read_parquet(_local_file(year, f'{stem}_{tag}.parquet'))
+        for key, (stem, _) in FINAL_DEMAND_STEMS.items()
+    }
     reference = pd.read_csv(
         _local_file(year, f'{REFERENCE_STEM}_{tag}.csv'), dtype={'Sector': str}
     )
-    return CedaFiles(table, metadata, matrices, reference)
+    return CedaFiles(table, metadata, matrices, final_demand, reference)
 
 
 def accepted_snapshot_keys(
@@ -218,6 +257,11 @@ def check_metadata(
             f'metadata published_rebuild_max_abs is {rebuild!r}: ceda could not '
             f'rebuild its own US M from the published files to {REBUILD_ATOL}'
         )
+    for key in FINAL_DEMAND_SUMS:
+        if not isinstance(metadata[key], (int, float)):
+            raise ImportEmissionFactorError(
+                f'metadata {key} is {metadata[key]!r}, expected a number'
+            )
 
 
 def _require_only(table: pd.DataFrame, column: str, allowed: set[ta.Any]) -> None:
@@ -418,3 +462,94 @@ def check_M_against_reference(M: pd.DataFrame, reference: pd.DataFrame) -> float
             f'(tolerance {REBUILD_ATOL}). ' + '; '.join(lines)
         )
     return worst
+
+
+def _relative_gap(value: float, expected: float) -> float:
+    return abs(value - expected) / max(abs(expected), 1.0)
+
+
+def build_us_final_demand(
+    raw: Mapping[str, pd.DataFrame],
+    metadata: Mapping[str, ta.Any],
+    like: pd.DataFrame,
+) -> CedaUSFinalDemand:
+    """Check ceda's US ``y_c`` and ``y_nab`` and give them ``like``'s columns.
+
+    Each total must equal the one in the metadata to :data:`FOOTPRINT_RTOL`.
+    :data:`SECTORS_WITHOUT_IMPORTS` are added as zeros.
+    """
+    sectors = list(like.columns)
+    out: dict[str, pd.DataFrame] = {}
+    for key, (stem, columns) in FINAL_DEMAND_STEMS.items():
+        frame = raw[key]
+        if frame.index.name != 'sector':
+            raise ImportEmissionFactorError(
+                f'{stem} index is named {frame.index.name!r}, expected sector'
+            )
+        if tuple(frame.columns) != columns:
+            raise ImportEmissionFactorError(
+                f'{stem} has columns {list(frame.columns)}, expected {list(columns)}'
+            )
+        _match_sectors(stem, frame.index, sectors)
+        cast = frame.astype(float).reindex(sectors, fill_value=0.0)
+        _require_finite(stem, cast)
+        cast.index.name = like.columns.name
+        out[key] = cast
+    for meta_key, (key, column) in FINAL_DEMAND_SUMS.items():
+        total = float(out[key][column].sum())
+        if _relative_gap(total, metadata[meta_key]) > FOOTPRINT_RTOL:
+            raise ImportEmissionFactorError(
+                f'{FINAL_DEMAND_STEMS[key][0]} {column} sums to {total:.6g}, '
+                f'metadata {meta_key} is {metadata[meta_key]:.6g}'
+            )
+    return CedaUSFinalDemand(
+        y_c_d=out['y_c']['domestic'],
+        y_c_m=out['y_c']['imported'],
+        y_nab=out['y_nab']['domestic'],
+    )
+
+
+def consumption_footprint(
+    *, M: pd.DataFrame, M_m_fd: pd.DataFrame, y: CedaUSFinalDemand
+) -> pd.Series[float]:
+    """US consumption footprint by gas, kg CO2e, without household direct emissions.
+
+    ``M y_c,d + M_m_fd y_c,m``: emissions of domestic and imported inputs to
+    goods made in the US for US consumers, plus emissions of imports US consumers
+    buy directly (EPA 600/R-23/319, Appendix C, equations 7-9 without ``h_h``).
+    """
+    return M @ y.y_c_d + M_m_fd @ y.y_c_m
+
+
+def check_footprint_against_reference(
+    footprint: pd.Series[float], reference: pd.DataFrame
+) -> float:
+    """Raise unless ``footprint`` equals ceda's by gas to :data:`FOOTPRINT_RTOL`.
+
+    Returns the largest relative gap.
+    """
+    rows = reference[reference['kind'] == REFERENCE_FOOTPRINT]
+    if rows['Flowable'].duplicated().any():
+        raise ImportEmissionFactorError('reference footprint repeats gases')
+    expected = rows.set_index('Flowable')['FlowAmount'].astype(float)
+    if sorted(expected.index) != sorted(footprint.index):
+        raise ImportEmissionFactorError(
+            f'reference footprint gases are {list(expected.index)}, '
+            f'expected {list(footprint.index)}'
+        )
+    gaps = {
+        str(gas): _relative_gap(float(footprint[gas]), float(expected[gas]))
+        for gas in footprint.index
+    }
+    failing = {gas: gap for gas, gap in gaps.items() if gap > FOOTPRINT_RTOL}
+    if failing:
+        detail = ', '.join(
+            f'{gas} {footprint[gas] / 1e9:.6g} vs {expected[gas] / 1e9:.6g} Mt '
+            f'({gap:.2e})'
+            for gas, gap in failing.items()
+        )
+        raise ImportEmissionFactorError(
+            f'US footprint misses ceda by more than {FOOTPRINT_RTOL} relative: '
+            f'{detail}'
+        )
+    return max(gaps.values())

@@ -41,6 +41,7 @@ from bedrock.utils.schemas.single_region_types import (
 if ta.TYPE_CHECKING:
     from bedrock.transform.eeio.import_emission_factors import (
         CedaFiles,
+        CedaUSFinalDemand,
         CedaUSMatrices,
         ImportEmissionFactors,
     )
@@ -336,3 +337,42 @@ def derive_M_with_imports_usa() -> pd.DataFrame:
     M = rebuild_M(B=us.B, M_m=derive_M_m_usa().M_m, A_imp=us.A_imp, A_dom=us.A_dom)
     check_M_against_reference(M, _ceda_us_files().reference)
     return M
+
+
+@functools.cache
+def derive_ceda_us_final_demand_usa() -> CedaUSFinalDemand:
+    """ceda's US ``y_c`` (domestic and imported) and ``y_nab`` (#1365).
+
+    They go with ceda's US A, with the columns of ``derive_B_usa()``.
+    """
+    from bedrock.transform.eeio.import_emission_factors import (  # noqa: PLC0415
+        build_us_final_demand,
+    )
+
+    files = _ceda_us_files()
+    return build_us_final_demand(files.final_demand, files.metadata, derive_B_usa())
+
+
+@functools.cache
+def derive_consumption_footprint_usa() -> pd.Series[float]:
+    """US consumption footprint by gas, kg CO2e, before household direct (#1365).
+
+    ``M y_c,d + M_m_fd y_c,m``, checked against ceda's footprint to
+    ``FOOTPRINT_RTOL``. Not yet published (#1367).
+    """
+    from bedrock.transform.eeio.import_emission_factors import (  # noqa: PLC0415
+        ImportEmissionFactorError,
+        check_footprint_against_reference,
+        consumption_footprint,
+    )
+
+    M_m_fd = derive_M_m_usa().M_m_fd
+    if M_m_fd is None:
+        raise ImportEmissionFactorError('the footprint needs final-use factors')
+    footprint = consumption_footprint(
+        M=derive_M_with_imports_usa(),
+        M_m_fd=M_m_fd,
+        y=derive_ceda_us_final_demand_usa(),
+    )
+    check_footprint_against_reference(footprint, _ceda_us_files().reference)
+    return footprint

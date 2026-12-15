@@ -16,9 +16,12 @@ from bedrock.transform.eeio.import_emission_factors import (
     ImportEmissionFactorError,
     accepted_snapshot_keys,
     build_import_emission_factors,
+    build_us_final_demand,
     build_us_matrices,
+    check_footprint_against_reference,
     check_M_against_reference,
     check_metadata,
+    consumption_footprint,
     domestic_M,
     load_import_emission_factor_files,
     rebuild_M,
@@ -51,6 +54,13 @@ METADATA: dict[str, ta.Any] = {
     'a_imp_valuation': 'us_port_value',
     'a_dom_source': 'ceda_A1',
     'b_source': 'ceda_B_US',
+    'y_domestic_valuation': 'producer',
+    'y_imported_valuation': 'us_port_value',
+    'footprint_scope': 'M_times_y_c_no_household_direct',
+    # Totals of _ceda_final_demand().
+    'y_c_domestic_sum': 600.0,
+    'y_c_imported_sum': 60.0,
+    'y_nab_sum': 720.0,
 }
 
 
@@ -95,6 +105,18 @@ def _ceda_matrices() -> dict[str, pd.DataFrame]:
         'A_imp': _square([[0.01, 0.02, 0.0], [0.03, 0.0, 0.01], [0.0, 0.04, 0.02]]),
         'A_dom': _square([[0.1, 0.05, 0.0], [0.02, 0.2, 0.01], [0.0, -0.01, 0.15]]),
         'B': b,
+    }
+
+
+def _ceda_final_demand() -> dict[str, pd.DataFrame]:
+    idx = pd.Index(CEDA_SECTORS, name='sector')
+    return {
+        'y_c': pd.DataFrame(
+            {'domestic': [100.0, 200.0, 300.0], 'imported': [10.0, 20.0, 30.0]},
+            index=idx,
+        ),
+        # y_c domestic plus exports of 120.
+        'y_nab': pd.DataFrame({'domestic': [140.0, 230.0, 350.0]}, index=idx),
     }
 
 
@@ -397,6 +419,90 @@ def test_missing_gas_falls_back_to_ceda_domestic_m() -> None:
     )
 
 
+# --- final demand and the footprint ---
+
+
+def test_final_demand_takes_the_columns_of_b() -> None:
+    y = build_us_final_demand(_ceda_final_demand(), METADATA, B)
+    for vector in y:
+        assert list(vector.index) == SECTORS
+        assert vector['4200ID'] == 0.0
+    assert y.y_c_d['221100'] == 200.0
+    assert y.y_c_m['42ELEC'] == 10.0
+    assert y.y_nab['1111A0'] == 350.0
+
+
+def test_final_demand_total_must_match_metadata() -> None:
+    raw = _ceda_final_demand()
+    raw['y_c'].loc['221100', 'imported'] = 21.0
+    with pytest.raises(ImportEmissionFactorError, match='US_y_c imported sums to 61'):
+        build_us_final_demand(raw, METADATA, B)
+
+
+def test_final_demand_columns_are_checked() -> None:
+    raw = _ceda_final_demand()
+    raw['y_nab'] = raw['y_nab'].assign(imported=0.0)
+    with pytest.raises(ImportEmissionFactorError, match='US_y_nab has columns'):
+        build_us_final_demand(raw, METADATA, B)
+
+
+def test_final_demand_sectors_are_checked() -> None:
+    raw = _ceda_final_demand()
+    raw['y_c'] = raw['y_c'].drop(index='221100')
+    with pytest.raises(ImportEmissionFactorError, match="US_y_c.*'221100'"):
+        build_us_final_demand(raw, METADATA, B)
+
+
+def _footprint() -> tuple[pd.Series[float], ta.Any]:
+    factors = _read()
+    M = rebuild_M(
+        B=factors.B, M_m=factors.M_m, A_imp=factors.A_imp, A_dom=factors.A_dom
+    )
+    M_m_fd = build_import_emission_factors(
+        _table(), year=YEAR, like=B, domestic=_no_domestic
+    ).M_m_fd
+    assert M_m_fd is not None
+    y = build_us_final_demand(_ceda_final_demand(), METADATA, B)
+    return consumption_footprint(M=M, M_m_fd=M_m_fd, y=y), (M, M_m_fd, y)
+
+
+def _footprint_reference(footprint: pd.Series[float]) -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            'kind': 'usa_consumption_footprint',
+            'Sector': np.nan,
+            'Flowable': footprint.index,
+            'FlowAmount': footprint.to_numpy(),
+        }
+    )
+
+
+def test_footprint_is_m_y_domestic_plus_final_factors_y_imported() -> None:
+    footprint, (M, M_m_fd, y) = _footprint()
+    expected = np.asarray(M, dtype=float) @ np.asarray(
+        y.y_c_d, dtype=float
+    ) + np.asarray(M_m_fd, dtype=float) @ np.asarray(y.y_c_m, dtype=float)
+    np.testing.assert_allclose(np.asarray(footprint, dtype=float), expected)
+    assert check_footprint_against_reference(
+        footprint, _footprint_reference(footprint)
+    ) == pytest.approx(0.0)
+
+
+def test_footprint_gap_names_the_gas() -> None:
+    footprint, _ = _footprint()
+    off = footprint.copy()
+    off['N2O'] *= 1.001
+    with pytest.raises(ImportEmissionFactorError, match=r'N2O .*\(9\.99e-04\)'):
+        check_footprint_against_reference(footprint, _footprint_reference(off))
+
+
+def test_footprint_needs_every_gas() -> None:
+    footprint, _ = _footprint()
+    reference = _footprint_reference(footprint.drop('SF6'))
+    with pytest.raises(ImportEmissionFactorError, match='reference footprint gases'):
+        check_footprint_against_reference(footprint, reference)
+
+
 # --- the files ---
 
 
@@ -418,6 +524,8 @@ def _write_files(folder: Path) -> pd.DataFrame:
     )
     for key, stem in ief.MATRIX_STEMS.items():
         _ceda_matrices()[key].to_parquet(folder / f'{stem}_{tag}.parquet')
+    for key, (stem, _) in ief.FINAL_DEMAND_STEMS.items():
+        _ceda_final_demand()[key].to_parquet(folder / f'{stem}_{tag}.parquet')
     table.to_csv(
         folder / f'US_import_emission_factors_reference_{tag}.csv', index=False
     )
@@ -431,10 +539,14 @@ def test_load_files(local_files: Path) -> None:
     assert files.metadata == METADATA
     for key, frame in _ceda_matrices().items():
         pd.testing.assert_frame_equal(files.matrices[key], frame)
+    for key, frame in _ceda_final_demand().items():
+        pd.testing.assert_frame_equal(files.final_demand[key], frame)
     assert files.reference['Sector'].tolist() == table['Sector'].tolist()
 
 
-@pytest.mark.parametrize('missing', ['US_domestic_A', 'reference', 'metadata'])
+@pytest.mark.parametrize(
+    'missing', ['US_domestic_A', 'US_y_nab', 'reference', 'metadata']
+)
 def test_missing_file_raises(local_files: Path, missing: str) -> None:
     _write_files(local_files)
     for path in local_files.iterdir():
