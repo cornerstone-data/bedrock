@@ -1162,8 +1162,8 @@ class _FlowBy(pd.DataFrame):
             NAME_SEP_CHAR, maxsplit=1
         )[0]
         split = split_attributed_rows_by_nested_sets(
-            pd.DataFrame(self),
-            pd.DataFrame(nested),
+            self,
+            nested,
             nested_source=nested_source,
             stamp_nested_activity=nested_source.startswith('UMD_GHGIA_T_3_15'),
         )
@@ -2139,20 +2139,46 @@ def _amount_table(rows: pd.DataFrame, sector_col: str, columns: str) -> pd.DataF
     return table[table.sum(axis=1) > 0]
 
 
-def _mix_for_sector(sector: str, table: pd.DataFrame) -> pd.Series:
+def _nested_prefix_rollups(table: pd.DataFrame) -> dict[str, pd.Series]:
+    """Sum nested amounts for every NAICS prefix of each sector index row."""
+    rollups: dict[str, pd.Series] = {}
+    min_p = _NESTED_SET_MIN_PREFIX
+    for idx, row in table.iterrows():
+        sector_key = str(idx)
+        for length in range(min_p, len(sector_key) + 1):
+            prefix = sector_key[:length]
+            if prefix in rollups:
+                rollups[prefix] += row
+            else:
+                rollups[prefix] = row.copy()
+    return rollups
+
+
+def _mix_for_sector(
+    sector: str,
+    table: pd.DataFrame,
+    *,
+    national: pd.Series | None = None,
+    prefix_rollups: dict[str, pd.Series] | None = None,
+) -> pd.Series:
     """Sector mix, else longest NAICS prefix (>= 3), else national mix."""
     if sector in table.index:
         row = table.loc[sector]
         total = float(row.sum())
         if total > 0:
             return row / total
+    rollups = (
+        prefix_rollups if prefix_rollups is not None else _nested_prefix_rollups(table)
+    )
     for length in range(len(sector) - 1, _NESTED_SET_MIN_PREFIX - 1, -1):
-        related = table[table.index.str.startswith(sector[:length])]
-        if not related.empty:
-            total_row = related.sum()
+        prefix = sector[:length]
+        if prefix in rollups:
+            total_row = rollups[prefix]
             total = float(total_row.sum())
             if total > 0:
                 return total_row / total
+    if national is not None:
+        return national
     total_row = table.sum()
     total = float(total_row.sum())
     if total <= 0:
@@ -2181,41 +2207,80 @@ def split_attributed_rows_by_nested_sets(
 
     sector_col = _sector_column(attributed)
     nested_sector = _sector_column(nested)
-    nested = nested.copy()
-    nested['_nested_set'] = nested['MetaSources'].map(
+    nested_sets = nested['MetaSources'].map(
         lambda meta: _nested_set_name(str(meta), nested_source)
     )
-    set_table = _amount_table(nested, nested_sector, '_nested_set')
+    nested_work = nested.assign(_nested_set=nested_sets)
+    set_table = _amount_table(nested_work, nested_sector, '_nested_set')
     if set_table.empty:
         raise ValueError(f'{nested_source}: nested attribution source is empty')
 
+    total_nested = float(set_table.sum().sum())
+    if total_nested <= 0:
+        raise ValueError('Nested attribution source has no positive mix')
+    national_set_mix = set_table.sum() / total_nested
+    set_prefix_rollups = _nested_prefix_rollups(set_table)
+    sectors = attributed[sector_col].astype(str).unique()
+    set_mix_by_sector = {
+        str(sector): _mix_for_sector(
+            str(sector),
+            set_table,
+            national=national_set_mix,
+            prefix_rollups=set_prefix_rollups,
+        )
+        for sector in sectors
+    }
+
     activity_tables: dict[str, pd.DataFrame] = {}
+    activity_mix_by_sector: dict[tuple[str, str], pd.Series] = {}
+    activity_mix_context: dict[str, tuple[pd.Series | None, dict[str, pd.Series]]] = {}
     if stamp_nested_activity and 'ActivityProducedBy' in nested.columns:
-        for set_name, set_rows in nested.groupby('_nested_set', observed=True):
-            activity_tables[str(set_name)] = _amount_table(
+        for set_name in set_table.columns:
+            set_key = str(set_name)
+            set_rows = nested_work[nested_sets == set_name]
+            activity_table = _amount_table(
                 set_rows, nested_sector, 'ActivityProducedBy'
             )
+            activity_tables[set_key] = activity_table
+            if activity_table.empty:
+                continue
+            total_activity = float(activity_table.sum().sum())
+            national_activity = (
+                activity_table.sum() / total_activity if total_activity > 0 else None
+            )
+            activity_mix_context[set_key] = (
+                national_activity,
+                _nested_prefix_rollups(activity_table),
+            )
 
-    new_rows: list[pd.Series] = []
-    for _, row in attributed.iterrows():
-        sector = str(row[sector_col])
-        set_mix = _mix_for_sector(sector, set_table)
-        parent_amount = float(row['FlowAmount'])
+    new_rows: list[dict[str, Any]] = []
+    for base in attributed.to_dict('records'):
+        sector = str(base[sector_col])
+        parent_meta = str(base['MetaSources'])
+        parent_amount = float(base['FlowAmount'])
+        set_mix = set_mix_by_sector[sector]
         for nested_set, set_share in set_mix.items():
             share = float(set_share)
             if share <= 0:
                 continue
             set_amount = parent_amount * share
+            set_key = str(nested_set)
             activity_mix: pd.Series | None = None
-            if stamp_nested_activity and str(nested_set) in activity_tables:
-                table = activity_tables[str(nested_set)]
-                if not table.empty:
-                    activity_mix = _mix_for_sector(sector, table)
+            if stamp_nested_activity and set_key in activity_mix_context:
+                activity_table = activity_tables[set_key]
+                cache_key = (sector, set_key)
+                if cache_key not in activity_mix_by_sector:
+                    national_activity, activity_rollups = activity_mix_context[set_key]
+                    activity_mix_by_sector[cache_key] = _mix_for_sector(
+                        sector,
+                        activity_table,
+                        national=national_activity,
+                        prefix_rollups=activity_rollups,
+                    )
+                activity_mix = activity_mix_by_sector[cache_key]
             if activity_mix is None:
-                out = row.copy()
-                out['MetaSources'] = _baked_parent_meta(
-                    str(row['MetaSources']), str(nested_set)
-                )
+                out = base.copy()
+                out['MetaSources'] = _baked_parent_meta(parent_meta, set_key)
                 out['FlowAmount'] = set_amount
                 new_rows.append(out)
                 continue
@@ -2223,10 +2288,8 @@ def split_attributed_rows_by_nested_sets(
                 a_share = float(activity_share)
                 if a_share <= 0:
                     continue
-                out = row.copy()
-                out['MetaSources'] = _baked_parent_meta(
-                    str(row['MetaSources']), str(nested_set)
-                )
+                out = base.copy()
+                out['MetaSources'] = _baked_parent_meta(parent_meta, set_key)
                 out['ActivityProducedBy'] = activity
                 out['FlowAmount'] = set_amount * a_share
                 new_rows.append(out)
