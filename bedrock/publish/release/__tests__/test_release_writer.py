@@ -1,4 +1,4 @@
-"""The release files from a small made-up release: workbook, parquet, json."""
+"""The release files from a small made-up release: workbook and json."""
 
 from __future__ import annotations
 
@@ -48,28 +48,6 @@ def _release() -> writer.Release:
     )
 
 
-def test_long_table_drops_zeros_and_keeps_codes_as_text() -> None:
-    long = writer.long_table(_release())
-    assert list(long.columns) == list(writer.LONG_COLUMNS)
-    m = long[long['object'] == 'M']
-    assert len(m) == 3  # the zero CH4 cell is left out
-    assert ('CO2', '211000', 3.0) in set(
-        m[['row', 'column', 'value']].itertuples(index=False, name=None)
-    )
-    q = long[long['object'] == 'q']
-    assert q[['row', 'column', 'value']].values.tolist() == [['211000', '', 10.0]]
-
-
-def test_import_shares_become_shares_and_values() -> None:
-    long = writer.long_table(_release())
-    shares = long[long['object'] == 'import_shares']
-    values = long[long['object'] == 'import_values']
-    assert shares['value'].tolist() == [0.6, 0.4]
-    assert values['value'].tolist() == [6.0, 4.0]
-    assert set(shares['use']) == {'total'}
-    assert set(long.loc[long['object'] == 'M', 'use']) == {''}
-
-
 def test_metadata_has_every_field_and_shape() -> None:
     meta = writer.metadata_frame(_release())
     assert meta['name'].tolist() == ['M', 'q', 'import_shares']
@@ -97,9 +75,7 @@ def test_write_release(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     m = pd.read_excel(paths['xlsx'], sheet_name='M', index_col=0)
     assert [str(c) for c in m.columns] == ['211000', '1111A0']
 
-    pd.testing.assert_frame_equal(
-        pd.read_parquet(paths['parquet']), writer.long_table(release)
-    )
+    assert set(paths) == {'xlsx', 'json'}
     meta = json.loads(Path(paths['json']).read_text(encoding='utf-8'))
     assert meta['release']['year'] == 2024
     assert [o['name'] for o in meta['objects']] == ['M', 'q', 'import_shares']

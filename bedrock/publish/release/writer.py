@@ -1,15 +1,14 @@
-"""Write one year of the US model release: workbook, parquet table and metadata.
+"""Write one year of the US model release: a workbook and its metadata.
 
-Three files, named ``Cornerstone_USA_{year}_{bedrock sha}``:
+Two files, named ``Cornerstone_USA_{year}_{bedrock sha}``:
 
 - ``.xlsx``: one sheet per object in :func:`release_objects`, then the metadata
   sheets (``metadata``, ``release_info``, ``commodities_meta``,
   ``industries_meta``, ``flows``, ``indicators``, ``config_summary``).
-- ``.parquet``: every object in one long table, ``object, row, column, use,
-  value``, zeros left out. A vector has no ``column``. Only the import shares
-  have a ``use``; their values are a second object, ``import_values``.
 - ``_metadata.json``: the release info, every object's fields and the
   dimensions, the same content as the metadata sheets.
+
+A parquet form of the objects, for fast loading in code, comes later.
 
 Needs ``use_import_emission_factors``: the release is the model with imports at
 their foreign emissions, checked against ceda before anything is written.
@@ -30,8 +29,6 @@ from bedrock.publish.release.objects import ReleaseObject, release_objects
 
 logger = logging.getLogger(__name__)
 
-#: Columns of the long parquet table.
-LONG_COLUMNS: tuple[str, ...] = ('object', 'row', 'column', 'use', 'value')
 METADATA_FIELDS: tuple[str, ...] = (
     'name',
     'title',
@@ -132,63 +129,12 @@ def metadata_frame(release: Release) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def long_table(release: Release) -> pd.DataFrame:
-    """Every object as ``object, row, column, use, value``, zeros left out."""
-    parts = []
-    for obj in release.objects:
-        value = release.values[obj.name]
-        if obj.name == 'import_shares':
-            shares = ta.cast(pd.DataFrame, value)
-            for field, label in (
-                ('CountryShare', 'import_shares'),
-                ('ImportValue', 'import_values'),
-            ):
-                parts.append(
-                    pd.DataFrame(
-                        {
-                            'object': label,
-                            'row': shares['Sector'],
-                            'column': shares['Country'],
-                            'use': shares['Use'],
-                            'value': shares[field],
-                        }
-                    )
-                )
-            continue
-        if isinstance(value, pd.Series):
-            frame = pd.DataFrame(
-                {'row': value.index.astype(str), 'column': '', 'value': value}
-            )
-        else:
-            stacked = value.stack()
-            frame = pd.DataFrame(
-                {
-                    'row': stacked.index.get_level_values(0).astype(str),
-                    'column': stacked.index.get_level_values(1).astype(str),
-                    'value': stacked.to_numpy(),
-                }
-            )
-        parts.append(frame.assign(object=obj.name, use=''))
-    out = pd.concat(parts, ignore_index=True)[list(LONG_COLUMNS)]
-    out['value'] = out['value'].astype(float)
-    return out[out['value'] != 0.0].reset_index(drop=True)
-
-
 def _metadata_json(
     release: Release, dimensions: dict[str, pd.DataFrame]
 ) -> dict[str, ta.Any]:
     return {
         'release': release.info,
-        'files': {
-            'xlsx': 'one sheet per object, then the metadata sheets',
-            'parquet': {
-                'columns': list(LONG_COLUMNS),
-                'note': (
-                    'zeros left out; a vector has an empty column; only '
-                    'import_shares and import_values have a use'
-                ),
-            },
-        },
+        'files': {'xlsx': 'one sheet per object, then the metadata sheets'},
         'objects': metadata_frame(release).to_dict(orient='records'),
         'dimensions': {
             name: frame.to_dict(orient='records') for name, frame in dimensions.items()
@@ -199,13 +145,12 @@ def _metadata_json(
 def write_release(
     release: Release, out_dir: str, *, config_name: str
 ) -> dict[str, str]:
-    """Write the three files; returns their paths."""
+    """Write the workbook and the metadata JSON; returns their paths."""
     from bedrock.publish.excel.writer import _build_config_summary_df
 
     os.makedirs(out_dir, exist_ok=True)
     paths = {
         'xlsx': os.path.join(out_dir, f'{release.name}.xlsx'),
-        'parquet': os.path.join(out_dir, f'{release.name}.parquet'),
         'json': os.path.join(out_dir, f'{release.name}_metadata.json'),
     }
     dimensions = _dimensions()
@@ -235,7 +180,6 @@ def write_release(
             writer, sheet_name='config_summary', index=False
         )
 
-    long_table(release).to_parquet(paths['parquet'], index=False)
     with open(paths['json'], 'w', encoding='utf-8') as f:
         json.dump(_metadata_json(release, dimensions), f, indent=2, default=str)
     logger.info('release: wrote %s', paths)

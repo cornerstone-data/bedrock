@@ -48,7 +48,7 @@ def _set_config(config_name: str, version: str | None) -> None:
     uc.set_global_usa_config_object(cfg, source_label=f'{config_name}+ceda {version}')
 
 
-@click.command(help='Build one year of the US model release: xlsx, parquet, json.')
+@click.command(help='Build one year of the US model release: xlsx and metadata json.')
 @click.option('--config_name', required=True, type=str)
 @click.option(
     '--import_emission_factors_version',
