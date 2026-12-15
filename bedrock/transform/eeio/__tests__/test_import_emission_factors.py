@@ -1,10 +1,11 @@
-"""Reading ceda's US import emission factors (#1365), on synthetic files."""
+"""Reading ceda's US import emission factors and matrices (#1365), synthetic files."""
 
 from __future__ import annotations
 
 import json
 import typing as ta
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -13,19 +14,23 @@ import pytest
 from bedrock.transform.eeio import import_emission_factors as ief
 from bedrock.transform.eeio.import_emission_factors import (
     ImportEmissionFactorError,
-    ImportEmissionFactors,
     accepted_snapshot_keys,
     build_import_emission_factors,
+    build_us_matrices,
+    check_M_against_reference,
     check_metadata,
+    domestic_M,
     load_import_emission_factor_files,
+    rebuild_M,
 )
 from bedrock.utils.config.usa_config import USAConfig
 from bedrock.utils.emissions.ghg import GHG
 
 YEAR = 2024
-GASES: list[str] = list(GHG)
+#: bedrock's B has its gases in alphabetical order.
+GASES: list[str] = sorted(GHG)
 SECTORS = ['1111A0', '4200ID', '221100', '42ELEC']
-#: ceda drops customs duty.
+#: ceda drops customs duty and has its own order.
 CEDA_SECTORS = ['42ELEC', '221100', '1111A0']
 B = pd.DataFrame(
     1.0,
@@ -41,6 +46,11 @@ METADATA: dict[str, ta.Any] = {
     'dollar_year': YEAR,
     'valuation': 'us_port_value',
     'build_check_passed': True,
+    'published_rebuild_max_abs': 5e-15,
+    'a_imp_source': 'ceda_A3_port',
+    'a_imp_valuation': 'us_port_value',
+    'a_dom_source': 'ceda_A1',
+    'b_source': 'ceda_B_US',
 }
 
 
@@ -64,26 +74,47 @@ def _table(uses: tuple[str, ...] = ('intermediate', 'final')) -> pd.DataFrame:
                 'PriceType': 'producer',
             }
             for use in uses
-            for gas in reversed(GASES)
+            for gas in GHG
             for sector in CEDA_SECTORS
         ]
     )
+
+
+def _square(values: list[list[float]]) -> pd.DataFrame:
+    idx = pd.Index(CEDA_SECTORS, name='sector')
+    return pd.DataFrame(values, index=idx, columns=idx.copy())
+
+
+def _ceda_matrices() -> dict[str, pd.DataFrame]:
+    b = pd.DataFrame(
+        [[1.0 + i, 0.5 * i, 2.0] for i in range(len(GHG))],
+        index=pd.Index(GHG, name='Flowable'),
+        columns=pd.Index(CEDA_SECTORS, name='sector'),
+    )
+    return {
+        'A_imp': _square([[0.01, 0.02, 0.0], [0.03, 0.0, 0.01], [0.0, 0.04, 0.02]]),
+        'A_dom': _square([[0.1, 0.05, 0.0], [0.02, 0.2, 0.01], [0.0, -0.01, 0.15]]),
+        'B': b,
+    }
 
 
 def _no_domestic() -> pd.DataFrame:
     raise AssertionError('M_d should not be needed')
 
 
-def _build(table: pd.DataFrame) -> ImportEmissionFactors:
+def _build(table: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame | None]:
     return build_import_emission_factors(
         table, year=YEAR, like=B, domestic=_no_domestic
     )
 
 
+# --- the factor table ---
+
+
 def test_matrices_take_the_rows_and_columns_of_b() -> None:
-    factors = _build(_table())
-    assert factors.M_m_fd is not None
-    for use, M in (('intermediate', factors.M_m), ('final', factors.M_m_fd)):
+    M_m, M_m_fd = _build(_table())
+    assert M_m_fd is not None
+    for use, M in (('intermediate', M_m), ('final', M_m_fd)):
         pd.testing.assert_index_equal(M.index, B.index)
         pd.testing.assert_index_equal(M.columns, B.columns)
         for gas in GASES:
@@ -93,7 +124,7 @@ def test_matrices_take_the_rows_and_columns_of_b() -> None:
 
 
 def test_no_final_factors_is_none() -> None:
-    assert _build(_table(('intermediate',))).M_m_fd is None
+    assert _build(_table(('intermediate',)))[1] is None
 
 
 def test_no_intermediate_factors_raises() -> None:
@@ -104,12 +135,12 @@ def test_no_intermediate_factors_raises() -> None:
 def test_missing_gas_takes_the_domestic_row() -> None:
     table = _table()
     table = table[table['Flowable'] != 'CH4']
-    M = build_import_emission_factors(
+    M_m, _ = build_import_emission_factors(
         table, year=YEAR, like=B, domestic=lambda: B * 7.0
-    ).M_m
-    pd.testing.assert_index_equal(M.index, B.index)
-    assert (M.loc['CH4'] == 7.0).all()
-    assert M.loc['SF6', '42ELEC'] == _value('intermediate', 'SF6', '42ELEC')
+    )
+    pd.testing.assert_index_equal(M_m.index, B.index)
+    assert (M_m.loc['CH4'] == 7.0).all()
+    assert M_m.loc['SF6', '42ELEC'] == _value('intermediate', 'SF6', '42ELEC')
 
 
 @pytest.mark.parametrize(
@@ -159,13 +190,16 @@ def test_repeated_row_raises() -> None:
 def test_non_finite_value_raises(value: float) -> None:
     table = _table()
     table.loc[0, 'FlowAmount'] = value
-    with pytest.raises(ImportEmissionFactorError, match='NF3 in 42ELEC'):
+    with pytest.raises(ImportEmissionFactorError, match='CO2 in 42ELEC'):
         _build(table)
 
 
 def test_missing_cell_raises() -> None:
-    with pytest.raises(ImportEmissionFactorError, match='NF3 in 42ELEC'):
+    with pytest.raises(ImportEmissionFactorError, match='CO2 in 42ELEC'):
         _build(_table().iloc[1:])
+
+
+# --- the metadata ---
 
 
 def _check(metadata: dict[str, ta.Any]) -> None:
@@ -187,6 +221,12 @@ def test_matching_metadata_passes(key: str) -> None:
         ('dollar_year', 2017),
         ('valuation', 'customs_value'),
         ('build_check_passed', False),
+        ('a_imp_source', 'bedrock_Aimp'),
+        ('a_imp_valuation', 'exporter_value'),
+        ('a_dom_source', 'bedrock_Adom'),
+        ('b_source', 'bedrock_B'),
+        ('published_rebuild_max_abs', 1e-6),
+        ('published_rebuild_max_abs', None),
     ],
 )
 def test_wrong_metadata_raises(field: str, value: object) -> None:
@@ -212,10 +252,152 @@ def test_bare_key_covers_its_own_year_only() -> None:
     assert KEY not in accepted_snapshot_keys(KEY, 'config', 2023, 2024)
 
 
-def test_missing_metadata_key_raises() -> None:
-    metadata = {k: v for k, v in METADATA.items() if k != 'gwp_basis'}
-    with pytest.raises(ImportEmissionFactorError, match='gwp_basis'):
+@pytest.mark.parametrize('field', ['gwp_basis', 'b_source'])
+def test_missing_metadata_key_raises(field: str) -> None:
+    metadata = {k: v for k, v in METADATA.items() if k != field}
+    with pytest.raises(ImportEmissionFactorError, match=field):
         _check(metadata)
+
+
+# --- ceda's US matrices ---
+
+
+def test_us_matrices_take_bedrock_labels_and_zero_customs_duty() -> None:
+    raw = _ceda_matrices()
+    A_imp, A_dom, B_ceda = build_us_matrices(raw, B)
+    for A, key in ((A_imp, 'A_imp'), (A_dom, 'A_dom')):
+        assert list(A.index) == list(A.columns) == SECTORS
+        assert (A.loc['4200ID'] == 0.0).all() and (A['4200ID'] == 0.0).all()
+        assert A.loc['221100', '42ELEC'] == raw[key].loc['221100', '42ELEC']
+    pd.testing.assert_index_equal(B_ceda.index, B.index)
+    pd.testing.assert_index_equal(B_ceda.columns, B.columns)
+    assert B_ceda.loc['N2O', '221100'] == raw['B'].loc['N2O', '221100']
+    assert (B_ceda['4200ID'] == 0.0).all()
+
+
+@pytest.mark.parametrize('key', ['A_imp', 'A_dom'])
+def test_us_matrix_missing_sector_raises(key: str) -> None:
+    raw = _ceda_matrices()
+    raw[key] = raw[key].drop(index='221100', columns='221100')
+    with pytest.raises(ImportEmissionFactorError, match="missing .*'221100'"):
+        build_us_matrices(raw, B)
+
+
+def test_us_matrix_axis_names_are_checked() -> None:
+    raw = _ceda_matrices()
+    raw['A_dom'].columns.name = 'commodity'
+    with pytest.raises(ImportEmissionFactorError, match='US_domestic_A axes'):
+        build_us_matrices(raw, B)
+
+
+def test_us_matrix_rows_must_match_columns() -> None:
+    raw = _ceda_matrices()
+    raw['A_imp'] = raw['A_imp'].iloc[::-1]
+    with pytest.raises(ImportEmissionFactorError, match='rows and columns differ'):
+        build_us_matrices(raw, B)
+
+
+def test_us_import_a_cannot_be_negative() -> None:
+    raw = _ceda_matrices()
+    raw['A_imp'].iloc[0, 0] = -0.01
+    with pytest.raises(ImportEmissionFactorError, match='negative'):
+        build_us_matrices(raw, B)
+
+
+def test_us_b_needs_every_gas() -> None:
+    raw = _ceda_matrices()
+    raw['B'] = raw['B'].drop(index='NF3')
+    with pytest.raises(ImportEmissionFactorError, match='US_B gases'):
+        build_us_matrices(raw, B)
+
+
+def test_us_b_non_finite_raises() -> None:
+    raw = _ceda_matrices()
+    raw['B'].loc['SF6', '1111A0'] = np.nan
+    with pytest.raises(ImportEmissionFactorError, match='SF6 in 1111A0'):
+        build_us_matrices(raw, B)
+
+
+# --- rebuilding M ---
+
+
+def _read(table: pd.DataFrame | None = None) -> ta.Any:
+    """ceda's US matrices with the factors, as the derive functions pair them."""
+    us = build_us_matrices(_ceda_matrices(), B)
+    factors = build_import_emission_factors(
+        _table() if table is None else table,
+        year=YEAR,
+        like=B,
+        domestic=lambda: domestic_M(us),
+    )
+    return ta.cast(ta.Any, SimpleNamespace(**us._asdict(), M_m=factors.M_m))
+
+
+def _reference(M: pd.DataFrame) -> pd.DataFrame:
+    long = M.drop(columns='4200ID').stack().reset_index()
+    long.columns = ['Flowable', 'Sector', 'FlowAmount']
+    footprint = long.assign(kind='usa_consumption_footprint', FlowAmount=1.0)
+    return pd.concat([long.assign(kind='usa_M'), footprint], ignore_index=True)
+
+
+def _bump(M: pd.DataFrame, gas: str, sector: str, delta: float) -> pd.DataFrame:
+    step = pd.DataFrame(0.0, index=M.index, columns=M.columns)
+    step.loc[gas, sector] = delta
+    return M + step
+
+
+def test_rebuild_m_is_domestic_plus_imported() -> None:
+    factors = _read()
+    M = rebuild_M(
+        B=factors.B, M_m=factors.M_m, A_imp=factors.A_imp, A_dom=factors.A_dom
+    )
+    L = np.linalg.inv(np.eye(len(SECTORS)) - factors.A_dom.to_numpy())
+    expected = (factors.B.to_numpy() + factors.M_m.to_numpy() @ factors.A_imp) @ L
+    np.testing.assert_allclose(M.to_numpy(), expected.to_numpy(), rtol=1e-14)
+    assert (M['4200ID'] == 0.0).all()
+    assert check_M_against_reference(M, _reference(M)) == 0.0
+
+
+def test_reference_gap_names_gas_and_sector() -> None:
+    factors = _read()
+    M = rebuild_M(
+        B=factors.B, M_m=factors.M_m, A_imp=factors.A_imp, A_dom=factors.A_dom
+    )
+    off = _bump(M, 'HFCs', '221100', 1e-6)
+    with pytest.raises(ImportEmissionFactorError, match=r'HFCs: 1 sectors.*221100'):
+        check_M_against_reference(M, _reference(off))
+
+
+def test_reference_within_tolerance_passes() -> None:
+    factors = _read()
+    M = rebuild_M(
+        B=factors.B, M_m=factors.M_m, A_imp=factors.A_imp, A_dom=factors.A_dom
+    )
+    off = _bump(M, 'CO2', '42ELEC', 1e-12)
+    assert check_M_against_reference(M, _reference(off)) <= 1e-10
+
+
+def test_reference_missing_sector_raises() -> None:
+    factors = _read()
+    M = rebuild_M(
+        B=factors.B, M_m=factors.M_m, A_imp=factors.A_imp, A_dom=factors.A_dom
+    )
+    reference = _reference(M)
+    with pytest.raises(ImportEmissionFactorError, match="reference usa_M.*'42ELEC'"):
+        check_M_against_reference(M, reference[reference['Sector'] != '42ELEC'])
+
+
+def test_missing_gas_falls_back_to_ceda_domestic_m() -> None:
+    table = _table()
+    factors = _read(table[table['Flowable'] != 'NF3'])
+    L = np.linalg.inv(np.eye(len(SECTORS)) - factors.A_dom.to_numpy())
+    expected = np.asarray(factors.B.loc['NF3'], dtype=float) @ L
+    np.testing.assert_allclose(
+        np.asarray(factors.M_m.loc['NF3'], dtype=float), expected
+    )
+
+
+# --- the files ---
 
 
 @pytest.fixture
@@ -225,19 +407,39 @@ def local_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
-def test_load_files(local_files: Path) -> None:
-    stem = local_files / f'US_import_emission_factors_{YEAR}_abc1234'
+def _write_files(folder: Path) -> pd.DataFrame:
+    tag = f'{YEAR}_abc1234'
     table = _table()
     # All-digit codes must stay text.
     table = table[table['Sector'] == '221100'].reset_index(drop=True)
-    table.to_csv(f'{stem}.csv', index=False)
-    Path(f'{stem}_metadata.json').write_text(json.dumps(METADATA), encoding='utf-8')
-    loaded, metadata = load_import_emission_factor_files(YEAR, 'abc1234')
-    pd.testing.assert_frame_equal(loaded, table)
-    assert metadata == METADATA
+    table.to_csv(folder / f'US_import_emission_factors_{tag}.csv', index=False)
+    (folder / f'US_import_emission_factors_{tag}_metadata.json').write_text(
+        json.dumps(METADATA), encoding='utf-8'
+    )
+    for key, stem in ief.MATRIX_STEMS.items():
+        _ceda_matrices()[key].to_parquet(folder / f'{stem}_{tag}.parquet')
+    table.to_csv(
+        folder / f'US_import_emission_factors_reference_{tag}.csv', index=False
+    )
+    return table
 
 
-def test_missing_file_raises(local_files: Path) -> None:
+def test_load_files(local_files: Path) -> None:
+    table = _write_files(local_files)
+    files = load_import_emission_factor_files(YEAR, 'abc1234')
+    pd.testing.assert_frame_equal(files.table, table)
+    assert files.metadata == METADATA
+    for key, frame in _ceda_matrices().items():
+        pd.testing.assert_frame_equal(files.matrices[key], frame)
+    assert files.reference['Sector'].tolist() == table['Sector'].tolist()
+
+
+@pytest.mark.parametrize('missing', ['US_domestic_A', 'reference', 'metadata'])
+def test_missing_file_raises(local_files: Path, missing: str) -> None:
+    _write_files(local_files)
+    for path in local_files.iterdir():
+        if missing in path.name:
+            path.unlink()
     with pytest.raises(FileNotFoundError, match='import_emission_factors_version'):
         load_import_emission_factor_files(YEAR, 'abc1234')
 

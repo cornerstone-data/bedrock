@@ -1,15 +1,26 @@
-"""US import emission factors: read, check and cast ceda's factor files (#1365).
+"""US import emission factors and ceda's US matrices: read, check and cast (#1365).
 
 ceda's global model works out what a dollar of each US import emits. It uploads
 the result as an ordinary extract input to
 ``gs://cornerstone-default/extract/input-data/CEDA_US_ImportEmissionFactors/{year}/``
-(cornerstone-data/ceda#1175). Bedrock reads only these two files:
+(cornerstone-data/ceda#1175). Bedrock reads these files, each named
+``{stem}_{year}_{ceda_sha}``:
 
-- ``US_import_emission_factors_{year}_{ceda_sha}.csv``: the factors, kg CO2e per
-  dollar of US imports at the US port (customs value, freight, insurance and
-  duty), which is how ``Aimp`` is valued.
+- ``US_import_emission_factors`` (csv): the factors, kg CO2e per dollar of US
+  imports at the US port (customs value, freight, insurance and duty).
 - ``US_import_emission_factors_{year}_{ceda_sha}_metadata.json``: what they were
-  built from. :data:`METADATA_KEYS` lists the keys bedrock needs.
+  built from. :data:`METADATA_KEYS` and :data:`MATRIX_METADATA` list the keys
+  bedrock needs.
+- ``US_import_A``, ``US_domestic_A`` and ``US_B`` (parquet): the US matrices ceda
+  used. They replace ``Aimp_USA``, ``Adom_USA`` and ``B_USA`` when US ``M`` is
+  built with the factors, because ceda changes all three after reading them from
+  bedrock: it rebalances trade, which moves the US imports, adds US operators'
+  international air and water CO2 to ``B``, and differs in 8 domestic rows.
+  With bedrock's own matrices, US ``N`` misses ceda's by a median 2.2% and up to
+  44% (cornerstone-data/ceda ``docs/methodology/us-import-emission-factors.md``).
+- ``US_import_emission_factors_reference`` (csv): ceda's US ``M`` (``usa_M``) and
+  US consumption footprint. Bedrock's ``M`` must rebuild ``usa_M`` to
+  :data:`REBUILD_ATOL`.
 
 Every check raises :class:`ImportEmissionFactorError`, naming the mismatch, so a
 build never runs on factors made for a different model.
@@ -29,11 +40,19 @@ import pandas as pd
 from bedrock.utils.io.gcp import GCS_CORNERSTONE, download_gcs_file_if_not_exists
 from bedrock.utils.io.gcp_paths import gcs_extract_input_path
 from bedrock.utils.io.local_extract_input_data import local_extract_input_dir
+from bedrock.utils.math.formulas import compute_L_matrix, compute_M_matrix
 
 logger = logging.getLogger(__name__)
 
 SOURCE = 'CEDA_US_ImportEmissionFactors'
 FILE_STEM = 'US_import_emission_factors'
+REFERENCE_STEM = 'US_import_emission_factors_reference'
+#: Matrix name -> file stem.
+MATRIX_STEMS: dict[str, str] = {
+    'A_imp': 'US_import_A',
+    'A_dom': 'US_domestic_A',
+    'B': 'US_B',
+}
 
 CSV_COLUMNS: tuple[str, ...] = (
     'Sector',
@@ -46,6 +65,8 @@ CSV_COLUMNS: tuple[str, ...] = (
     'ReferenceCurrency',
     'PriceType',
 )
+REFERENCE_COLUMNS: tuple[str, ...] = ('kind', 'Sector', 'Flowable', 'FlowAmount')
+REFERENCE_M = 'usa_M'
 METADATA_KEYS: tuple[str, ...] = (
     'ceda_sha',
     'bedrock_snapshot_key',
@@ -53,7 +74,15 @@ METADATA_KEYS: tuple[str, ...] = (
     'dollar_year',
     'valuation',
     'build_check_passed',
+    'published_rebuild_max_abs',
 )
+#: What each published matrix must be.
+MATRIX_METADATA: dict[str, str] = {
+    'a_imp_source': 'ceda_A3_port',
+    'a_imp_valuation': 'us_port_value',
+    'a_dom_source': 'ceda_A1',
+    'b_source': 'ceda_B_US',
+}
 
 UNIT = 'kg CO2e'
 CURRENCY = 'USD'
@@ -63,46 +92,79 @@ VALUATION = 'us_port_value'
 INTERMEDIATE = 'intermediate'
 FINAL = 'final'
 
-#: Sectors ceda drops because the US imports none of them. Customs duty is a tax
-#: on imports, so it has no import row. Any other missing sector is an error.
+#: Largest gap, kg CO2e per dollar, between bedrock's rebuilt US ``M`` and
+#: ceda's, by gas and sector. Also the most ceda's own rebuild may report.
+REBUILD_ATOL = 1e-10
+
+#: Sectors ceda drops because the US imports none of them and they have no
+#: inputs or emissions in ``Adom_USA`` and ``B_USA``. Customs duty is a tax on
+#: imports. They are filled with zeros; any other missing sector is an error.
 SECTORS_WITHOUT_IMPORTS: tuple[str, ...] = ('4200ID',)
 
 
 class ImportEmissionFactorError(ValueError):
-    """The factor files do not fit the model being built."""
+    """The ceda files do not fit the model being built."""
 
 
 class ImportEmissionFactors(ta.NamedTuple):
-    """Gas x commodity factors, with the rows and columns of ``B``."""
+    """ceda's factors, with the labels of bedrock's ``B``."""
 
+    #: Gas x commodity, per dollar of imports bought by industries.
     M_m: pd.DataFrame
-    #: Factors for imports bought by final users. ``None`` when the file has
-    #: none: ceda adds them in a later build (cornerstone-data/ceda#1176).
+    #: Gas x commodity, per dollar of imports bought by final users. ``None``
+    #: when the file has none.
     M_m_fd: pd.DataFrame | None
 
 
-def load_import_emission_factor_files(
-    year: int, version: str
-) -> tuple[pd.DataFrame, dict[str, ta.Any]]:
-    """The factor table and its metadata, downloaded if not already local."""
-    stem = f'{FILE_STEM}_{year}_{version}'
+class CedaUSMatrices(ta.NamedTuple):
+    """ceda's US matrices, with the labels of bedrock's ``B``."""
+
+    #: ceda's US import coefficients at port value, in place of ``Aimp_USA``.
+    A_imp: pd.DataFrame
+    #: ceda's US domestic coefficients, in place of ``Adom_USA``.
+    A_dom: pd.DataFrame
+    #: ceda's US direct emissions, in place of ``B_USA``.
+    B: pd.DataFrame
+
+
+class CedaFiles(ta.NamedTuple):
+    table: pd.DataFrame
+    metadata: dict[str, ta.Any]
+    matrices: dict[str, pd.DataFrame]
+    reference: pd.DataFrame
+
+
+def _local_file(year: int, name: str) -> str:
     sub_bucket = gcs_extract_input_path(SOURCE, year)
-    local_dir = local_extract_input_dir(SOURCE, year)
-    paths = []
-    for name in (f'{stem}.csv', f'{stem}_metadata.json'):
-        path = os.path.join(local_dir, name)
-        download_gcs_file_if_not_exists(name, sub_bucket, path)
-        # The download helper ignores a missing object under extract/input-data.
-        if not os.path.exists(path):
-            raise FileNotFoundError(
-                f'{GCS_CORNERSTONE}/{sub_bucket}/{name} could not be downloaded. '
-                'Check import_emission_factors_version and GCS access.'
-            )
-        paths.append(path)
-    table = pd.read_csv(paths[0], dtype={'Sector': str})
-    with open(paths[1], encoding='utf-8') as f:
+    path = os.path.join(local_extract_input_dir(SOURCE, year), name)
+    download_gcs_file_if_not_exists(name, sub_bucket, path)
+    # The download helper ignores a missing object under extract/input-data.
+    if not os.path.exists(path):
+        raise FileNotFoundError(
+            f'{GCS_CORNERSTONE}/{sub_bucket}/{name} could not be downloaded. '
+            'Check import_emission_factors_version and GCS access.'
+        )
+    return path
+
+
+def load_import_emission_factor_files(year: int, version: str) -> CedaFiles:
+    """Every file of one ceda build, downloaded if not already local."""
+    tag = f'{year}_{version}'
+    table = pd.read_csv(
+        _local_file(year, f'{FILE_STEM}_{tag}.csv'), dtype={'Sector': str}
+    )
+    with open(
+        _local_file(year, f'{FILE_STEM}_{tag}_metadata.json'), encoding='utf-8'
+    ) as f:
         metadata = json.load(f)
-    return table, metadata
+    matrices = {
+        key: pd.read_parquet(_local_file(year, f'{stem}_{tag}.parquet'))
+        for key, stem in MATRIX_STEMS.items()
+    }
+    reference = pd.read_csv(
+        _local_file(year, f'{REFERENCE_STEM}_{tag}.csv'), dtype={'Sector': str}
+    )
+    return CedaFiles(table, metadata, matrices, reference)
 
 
 def accepted_snapshot_keys(
@@ -127,8 +189,8 @@ def check_metadata(
     gwp_basis: str,
     year: int,
 ) -> None:
-    """Raise unless the factors were built for this model."""
-    missing = [key for key in METADATA_KEYS if key not in metadata]
+    """Raise unless the files were built for this model."""
+    missing = [k for k in (*METADATA_KEYS, *MATRIX_METADATA) if k not in metadata]
     if missing:
         raise ImportEmissionFactorError(f'metadata is missing {missing}')
     if metadata['bedrock_snapshot_key'] not in snapshot_keys:
@@ -143,12 +205,19 @@ def check_metadata(
         'dollar_year': year,
         'valuation': VALUATION,
         'build_check_passed': True,
+        **MATRIX_METADATA,
     }
     for key, value in expected.items():
         if metadata[key] != value:
             raise ImportEmissionFactorError(
                 f'metadata {key} is {metadata[key]!r}, expected {value!r}'
             )
+    rebuild = metadata['published_rebuild_max_abs']
+    if not isinstance(rebuild, (int, float)) or not 0.0 <= rebuild <= REBUILD_ATOL:
+        raise ImportEmissionFactorError(
+            f'metadata published_rebuild_max_abs is {rebuild!r}: ceda could not '
+            f'rebuild its own US M from the published files to {REBUILD_ATOL}'
+        )
 
 
 def _require_only(table: pd.DataFrame, column: str, allowed: set[ta.Any]) -> None:
@@ -160,6 +229,33 @@ def _require_only(table: pd.DataFrame, column: str, allowed: set[ta.Any]) -> Non
         )
 
 
+def _require_finite(name: str, frame: pd.DataFrame) -> None:
+    rows, cols = np.nonzero(~np.isfinite(frame.to_numpy(dtype=float)))
+    if len(rows):
+        raise ImportEmissionFactorError(
+            f'{name} has {len(rows)} missing or non-finite values, '
+            f'the first for {frame.index[rows[0]]} in {frame.columns[cols[0]]}'
+        )
+
+
+def _match_sectors(
+    name: str, labels: ta.Iterable[str], sectors: list[str]
+) -> list[str]:
+    """Sectors to fill with zeros; raises on any other difference."""
+    labels = list(labels)
+    if len(set(labels)) != len(labels):
+        raise ImportEmissionFactorError(f'{name} repeats sector labels')
+    fill = [s for s in SECTORS_WITHOUT_IMPORTS if s in sectors and s not in labels]
+    missing = [s for s in sectors if s not in labels and s not in fill]
+    extra = [s for s in labels if s not in sectors]
+    if missing or extra:
+        raise ImportEmissionFactorError(
+            f'{name} does not match the {len(sectors)} model commodities: '
+            f'missing {missing[:10]}, not in the model {extra[:10]}'
+        )
+    return fill
+
+
 def _cast(
     table: pd.DataFrame,
     use: str,
@@ -169,24 +265,10 @@ def _cast(
     gases, sectors = list(like.index), list(like.columns)
     part = table[table['Use'] == use]
     wide = part.pivot(index='Flowable', columns='Sector', values='FlowAmount')
-    for sector in SECTORS_WITHOUT_IMPORTS:
-        if sector in sectors and sector not in wide.columns:
-            wide[sector] = 0.0
-
-    missing = [s for s in sectors if s not in wide.columns]
-    extra = [s for s in wide.columns if s not in sectors]
-    if missing or extra:
-        raise ImportEmissionFactorError(
-            f'{use} factors do not match the {len(sectors)} model commodities: '
-            f'missing {missing[:10]}, not in the model {extra[:10]}'
-        )
+    for sector in _match_sectors(f'{use} factors', wide.columns, sectors):
+        wide[sector] = 0.0
     wide = wide[sectors].astype(float)
-    bad_rows, bad_cols = np.nonzero(~np.isfinite(wide.to_numpy()))
-    if len(bad_rows):
-        raise ImportEmissionFactorError(
-            f'{use} factors have {len(bad_rows)} missing or non-finite values, '
-            f'the first for {wide.index[bad_rows[0]]} in {sectors[bad_cols[0]]}'
-        )
+    _require_finite(f'{use} factors', wide)
 
     lacking = [gas for gas in gases if gas not in wide.index]
     if lacking:
@@ -206,10 +288,11 @@ def build_import_emission_factors(
     like: pd.DataFrame,
     domestic: Callable[[], pd.DataFrame],
 ) -> ImportEmissionFactors:
-    """Check the long table and cast it to the rows and columns of ``like``.
+    """Check the long table and cast it to ``M_m`` and ``M_m_fd``.
 
-    ``like`` is ``B``. ``domestic`` returns ``M_d`` and is called only when the
-    table lacks a gas: that row then takes its domestic value.
+    Both take the rows and columns of ``like`` (``B``). ``domestic`` returns
+    ``M_d`` and is called only when the table lacks a gas: that row then takes
+    its domestic value. ``M_m_fd`` is ``None`` when the table has no final use.
     """
     absent = [c for c in CSV_COLUMNS if c not in table.columns]
     if absent:
@@ -230,7 +313,108 @@ def build_import_emission_factors(
     uses = set(table['Use'])
     if INTERMEDIATE not in uses:
         raise ImportEmissionFactorError('factor table has no intermediate factors')
-    return ImportEmissionFactors(
-        M_m=_cast(table, INTERMEDIATE, like, domestic),
-        M_m_fd=_cast(table, FINAL, like, domestic) if FINAL in uses else None,
+    M_m = _cast(table, INTERMEDIATE, like, domestic)
+    M_m_fd = _cast(table, FINAL, like, domestic) if FINAL in uses else None
+    return ImportEmissionFactors(M_m=M_m, M_m_fd=M_m_fd)
+
+
+def _square(name: str, raw: pd.DataFrame, sectors: list[str]) -> pd.DataFrame:
+    if raw.index.name != 'sector' or raw.columns.name != 'sector':
+        raise ImportEmissionFactorError(
+            f'{name} axes are named {raw.index.name!r} x {raw.columns.name!r}, '
+            "expected 'sector' x 'sector'"
+        )
+    if list(raw.index) != list(raw.columns):
+        raise ImportEmissionFactorError(f'{name} rows and columns differ')
+    fill = _match_sectors(name, raw.columns, sectors)
+    out = raw.astype(float).reindex(index=sectors, columns=sectors)
+    out.loc[fill, :] = 0.0
+    out.loc[:, fill] = 0.0
+    _require_finite(name, out)
+    return out
+
+
+def build_us_matrices(
+    raw: Mapping[str, pd.DataFrame], like: pd.DataFrame
+) -> CedaUSMatrices:
+    """Check ceda's ``A_imp``, ``A_dom`` and ``B`` and give them ``like``'s labels.
+
+    ``like`` is bedrock's ``B``: its gases, in its order, and its commodities.
+    :data:`SECTORS_WITHOUT_IMPORTS` are added as zero rows and columns.
+    """
+    sectors = list(like.columns)
+    A_imp = _square('US_import_A', raw['A_imp'], sectors)
+    A_dom = _square('US_domestic_A', raw['A_dom'], sectors)
+    if (A_imp < 0.0).to_numpy().any():
+        raise ImportEmissionFactorError('US_import_A has negative coefficients')
+
+    b = raw['B']
+    if b.index.name != like.index.name or b.columns.name != 'sector':
+        raise ImportEmissionFactorError(
+            f'US_B axes are named {b.index.name!r} x {b.columns.name!r}, '
+            f"expected {like.index.name!r} x 'sector'"
+        )
+    if sorted(b.index) != sorted(like.index):
+        raise ImportEmissionFactorError(
+            f'US_B gases are {list(b.index)}, expected {list(like.index)}'
+        )
+    fill = _match_sectors('US_B', b.columns, sectors)
+    B = b.astype(float).reindex(index=like.index, columns=sectors)
+    B.loc[:, fill] = 0.0
+    _require_finite('US_B', B)
+
+    for frame in (A_imp, A_dom):
+        frame.index.name = frame.columns.name = like.columns.name
+    B.index.name, B.columns.name = like.index.name, like.columns.name
+    return CedaUSMatrices(A_imp=A_imp, A_dom=A_dom, B=B)
+
+
+def domestic_M(matrices: CedaUSMatrices) -> pd.DataFrame:
+    """US ``M_d = B (I - A_dom)^-1`` on ceda's US matrices."""
+    return compute_M_matrix(B=matrices.B, L=compute_L_matrix(A=matrices.A_dom))
+
+
+def rebuild_M(
+    *, B: pd.DataFrame, M_m: pd.DataFrame, A_imp: pd.DataFrame, A_dom: pd.DataFrame
+) -> pd.DataFrame:
+    """US ``M = (B + M_m A_imp) (I - A_dom)^-1``: domestic plus imported."""
+    return compute_M_matrix(B=B + M_m @ A_imp, L=compute_L_matrix(A=A_dom))
+
+
+def check_M_against_reference(M: pd.DataFrame, reference: pd.DataFrame) -> float:
+    """Raise unless ``M`` equals ceda's ``usa_M`` to :data:`REBUILD_ATOL`.
+
+    Returns the largest gap. Sectors ceda leaves out must be zero in ``M``.
+    """
+    absent = [c for c in REFERENCE_COLUMNS if c not in reference.columns]
+    if absent:
+        raise ImportEmissionFactorError(f'reference is missing columns {absent}')
+    usa_M = reference[reference['kind'] == REFERENCE_M].pivot(
+        index='Flowable', columns='Sector', values='FlowAmount'
     )
+    fill = _match_sectors('reference usa_M', usa_M.columns, list(M.columns))
+    if sorted(usa_M.index) != sorted(M.index):
+        raise ImportEmissionFactorError(
+            f'reference usa_M gases are {list(usa_M.index)}, expected {list(M.index)}'
+        )
+    usa_M = usa_M.reindex(index=M.index, columns=M.columns)
+    usa_M.loc[:, fill] = 0.0
+    _require_finite('reference usa_M', usa_M)
+
+    gap = (M - usa_M).abs()
+    worst = float(gap.to_numpy().max())
+    if worst > REBUILD_ATOL:
+        by_gas = gap.max(axis=1)
+        lines = []
+        for gas in by_gas[by_gas > REBUILD_ATOL].index:
+            top = gap.loc[gas].nlargest(5)
+            cells = ', '.join(f'{s} {v:.3g}' for s, v in top.items())
+            lines.append(
+                f'{gas}: {int((gap.loc[gas] > REBUILD_ATOL).sum())} '
+                f'sectors, largest {cells}'
+            )
+        raise ImportEmissionFactorError(
+            f'US M misses ceda usa_M by up to {worst:.3g} kg CO2e/USD '
+            f'(tolerance {REBUILD_ATOL}). ' + '; '.join(lines)
+        )
+    return worst

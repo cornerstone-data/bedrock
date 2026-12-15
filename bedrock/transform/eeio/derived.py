@@ -39,7 +39,11 @@ from bedrock.utils.schemas.single_region_types import (
 )
 
 if ta.TYPE_CHECKING:
-    from bedrock.transform.eeio.import_emission_factors import ImportEmissionFactors
+    from bedrock.transform.eeio.import_emission_factors import (
+        CedaFiles,
+        CedaUSMatrices,
+        ImportEmissionFactors,
+    )
 
 
 def _reaggregation_published() -> bool:
@@ -243,25 +247,19 @@ def derive_D_usa() -> pd.DataFrame:
 
 
 @functools.cache
-def derive_M_m_usa() -> ImportEmissionFactors:
-    """Import emission factors from ceda, for intermediate and final use (#1365).
+def _ceda_us_files() -> CedaFiles:
+    """One ceda build's files, checked against this model's metadata (#1365).
 
-    Gas x commodity, kg CO2e per dollar of US imports at the port, with the rows
-    and columns of ``derive_B_usa()``. Needs ``use_import_emission_factors``.
+    Needs ``use_import_emission_factors``.
     """
     from bedrock.transform.eeio.import_emission_factors import (  # noqa: PLC0415
         accepted_snapshot_keys,
-        build_import_emission_factors,
         check_metadata,
         load_import_emission_factor_files,
     )
     from bedrock.utils.config.usa_config import (  # noqa: PLC0415
         CANONICAL_USA_CONFIG,
         get_usa_config,
-    )
-    from bedrock.utils.math.formulas import (  # noqa: PLC0415
-        compute_L_matrix,
-        compute_M_matrix,
     )
     from bedrock.utils.snapshots.loader import current_snapshot_key  # noqa: PLC0415
     from bedrock.utils.snapshots.releases import (  # noqa: PLC0415
@@ -271,12 +269,12 @@ def derive_M_m_usa() -> ImportEmissionFactors:
     cfg = get_usa_config()
     version = cfg.import_emission_factors_version
     if not cfg.use_import_emission_factors or version is None:
-        raise ValueError('derive_M_m_usa needs use_import_emission_factors')
+        raise ValueError('ceda US files need use_import_emission_factors')
     year = cfg.model_base_year
-    table, metadata = load_import_emission_factor_files(year, version)
     key = current_snapshot_key()
+    files = load_import_emission_factor_files(year, version)
     check_metadata(
-        metadata,
+        files.metadata,
         version=version,
         snapshot_keys=accepted_snapshot_keys(
             key, CANONICAL_USA_CONFIG, year, ef_dollar_year_for_snapshot(key)
@@ -284,12 +282,57 @@ def derive_M_m_usa() -> ImportEmissionFactors:
         gwp_basis=cfg.ipcc_ar_version,
         year=year,
     )
-    B = derive_B_usa()
-    return build_import_emission_factors(
-        table,
-        year=year,
-        like=B,
-        domestic=lambda: compute_M_matrix(
-            B=B, L=compute_L_matrix(A=derive_Aq_usa().Adom)
-        ),
+    return files
+
+
+@functools.cache
+def derive_ceda_us_matrices_usa() -> CedaUSMatrices:
+    """ceda's US ``A_imp``, ``A_dom`` and ``B`` (#1365).
+
+    They replace ``Aimp_USA``, ``Adom_USA`` and ``B_USA`` when imports carry
+    foreign emissions, with the rows and columns of ``derive_B_usa()``.
+    """
+    from bedrock.transform.eeio.import_emission_factors import (  # noqa: PLC0415
+        build_us_matrices,
     )
+
+    return build_us_matrices(_ceda_us_files().matrices, derive_B_usa())
+
+
+@functools.cache
+def derive_M_m_usa() -> ImportEmissionFactors:
+    """ceda's import emission factors ``M_m`` and ``M_m_fd`` (#1365).
+
+    Gas x commodity, kg CO2e per dollar of US imports at the port, with the
+    rows and columns of ``derive_B_usa()``.
+    """
+    from bedrock.transform.eeio.import_emission_factors import (  # noqa: PLC0415
+        build_import_emission_factors,
+        domestic_M,
+    )
+    from bedrock.utils.config.usa_config import get_usa_config  # noqa: PLC0415
+
+    return build_import_emission_factors(
+        _ceda_us_files().table,
+        year=get_usa_config().model_base_year,
+        like=derive_B_usa(),
+        domestic=lambda: domestic_M(derive_ceda_us_matrices_usa()),
+    )
+
+
+@functools.cache
+def derive_M_with_imports_usa() -> pd.DataFrame:
+    """US ``M`` with imports at their foreign emissions (#1365).
+
+    ``(B + M_m A_imp) (I - A_dom)^-1`` on ceda's US matrices, checked against
+    ceda's own US ``M`` to ``REBUILD_ATOL``. Not yet published (#1366).
+    """
+    from bedrock.transform.eeio.import_emission_factors import (  # noqa: PLC0415
+        check_M_against_reference,
+        rebuild_M,
+    )
+
+    us = derive_ceda_us_matrices_usa()
+    M = rebuild_M(B=us.B, M_m=derive_M_m_usa().M_m, A_imp=us.A_imp, A_dom=us.A_dom)
+    check_M_against_reference(M, _ceda_us_files().reference)
+    return M
