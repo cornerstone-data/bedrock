@@ -74,6 +74,11 @@ def _set_config(config_name: str, version: str | None) -> None:
     help='Local copy of the dataset template; skips the Drive download.',
 )
 @click.option(
+    '--upload_to_drive',
+    is_flag=True,
+    help='Also put the workbook in the US Matrices Drive folder.',
+)
+@click.option(
     '--output_dir',
     default=None,
     type=str,
@@ -87,9 +92,15 @@ def publish(
     doi: str,
     authors: str,
     template: str | None,
+    upload_to_drive: bool,
     output_dir: str | None,
 ) -> None:
-    from bedrock.publish.release.writer import Cover, build_release, write_release
+    from bedrock.publish.release.writer import (
+        Cover,
+        build_release,
+        upload_workbook,
+        write_release,
+    )
 
     if not GIT_HASH_LONG:
         raise RuntimeError('GIT_HASH_LONG is not set')
@@ -101,6 +112,9 @@ def publish(
     paths = write_release(
         release, cover, output_dir or _DEFAULT_OUTPUT_DIR, template_path=template
     )
+    if upload_to_drive:
+        drive_id = upload_workbook(paths['xlsx'])
+        click.echo(f'https://drive.google.com/file/d/{drive_id}')
     logger.info('[TIMING] release built in %.1fs: %s', time.time() - t0, paths)
     for path in paths.values():
         click.echo(path)

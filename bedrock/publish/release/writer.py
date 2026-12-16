@@ -45,6 +45,8 @@ logger = logging.getLogger(__name__)
 
 #: Drive file ``Cornerstone EEIO Dataset Template`` (sheet Cover).
 TEMPLATE_DRIVE_FILE_ID = '1TBAywtOxDTNbsQ5-FqQN17Fl_viwzUvU'
+#: Drive folder ``US Matrices``, where the workbooks are shared.
+RELEASE_DRIVE_FOLDER_ID = '1bo7TxJTPRSs9wcFBlR452Hr_A4EKHuDR'
 TEMPLATE_FONT = 'DM Sans'
 
 #: The Cover's fields shared by every year of the dataset.
@@ -328,6 +330,13 @@ def download_template(dest_dir: str) -> str:
     path = os.path.join(dest_dir, 'Cornerstone EEIO Dataset Template.xlsx')
     download_drive_file(TEMPLATE_DRIVE_FILE_ID, path)
     return path
+
+
+def upload_workbook(xlsx_path: str) -> str:
+    """Put the workbook in the US Matrices Drive folder; returns its Drive id."""
+    from bedrock.utils.io.gcp import DRIVE_MIME_XLSX, upload_drive_file
+
+    return upload_drive_file(xlsx_path, RELEASE_DRIVE_FOLDER_ID, DRIVE_MIME_XLSX)
 
 
 def _write_workbook(

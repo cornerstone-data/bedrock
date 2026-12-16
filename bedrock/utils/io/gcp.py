@@ -17,7 +17,7 @@ import pandas as pd
 import tenacity
 from google.cloud.storage.blob import Blob
 from googleapiclient.errors import HttpError
-from googleapiclient.http import MediaIoBaseDownload
+from googleapiclient.http import MediaFileUpload, MediaIoBaseDownload
 
 from bedrock.utils.io.gcp_paths import (
     GCS_EXTRACT_INPUT_DIR,
@@ -287,6 +287,39 @@ def download_drive_file(file_id: str, pth: str) -> None:
     with open(pth, 'wb') as f:
         f.write(buf.getvalue())
     logger.info('downloaded Drive file %s (%s) to %s', file_id, meta['name'], pth)
+
+
+def upload_drive_file(pth: str, folder_id: str, mime_type: str) -> str:
+    """Upload ``pth`` into a Drive folder under its own file name; returns its id.
+
+    A file of the same name already in the folder gets a new version, so its
+    id and links stay the same; otherwise a new file is created.
+    """
+    client = __drive_client()
+    name = os.path.basename(pth)
+    same_name = [f for f in list_drive_folder(folder_id) if f['name'] == name]
+    if len(same_name) > 1:
+        raise ValueError(f'{len(same_name)} files named {name} in Drive {folder_id}')
+    media = MediaFileUpload(pth, mimetype=mime_type, resumable=True)
+    if same_name:
+        file_id = same_name[0]['id']
+        client.files().update(
+            fileId=file_id, media_body=media, supportsAllDrives=True
+        ).execute()
+    else:
+        created = (
+            client.files()
+            .create(
+                body={'name': name, 'parents': [folder_id]},
+                media_body=media,
+                fields='id',
+                supportsAllDrives=True,
+            )
+            .execute()
+        )
+        file_id = created['id']
+    logger.info('uploaded %s to Drive folder %s as %s', pth, folder_id, file_id)
+    return file_id
 
 
 def list_drive_folder(
