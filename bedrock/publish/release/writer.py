@@ -5,12 +5,16 @@ Two files, named ``Cornerstone_USA_{year}_{bedrock sha}``:
 - ``.xlsx``, written into the Cornerstone dataset template (a Drive file,
   downloaded at each build), in this order:
   ``Cover`` (the template's, filled in), ``Contents`` (one row per sheet),
-  ``Dictionary`` (every field, label, unit and symbol), one sheet per object
+  ``Dictionary`` (the fields of the table sheets), one sheet per object
   in :func:`release_objects` in alphabetical order, then the reference tables
-  ``commodities_meta``, ``flows`` and ``gwps``. ``gwps`` gives each flowable's
-  GWP: the gas rows are kg CO2e, so there is no C matrix.
+  ``commodities_meta``, ``gases`` and ``gwps``. ``gwps`` gives each flowable's
+  GWP: the gas rows are kg CO2e, so there is no C matrix. Row vectors are
+  written as a column, transposed for readability; commodity codes are text.
 - ``_metadata.json``: the same cover, contents, dictionary and reference
   tables, plus the build it came from.
+
+The published files name no internal tool. ``internal=True`` adds a Source
+column to Contents (which model computes each table), for internal testing.
 
 A parquet form of the objects, for fast loading in code, comes later.
 
@@ -34,6 +38,7 @@ from bedrock.publish.release.dictionary import dictionary_frame
 from bedrock.publish.release.objects import (
     COMMODITY,
     GAS,
+    GAS_NAMES,
     ReleaseObject,
     release_objects,
 )
@@ -72,9 +77,11 @@ DATASET_DESCRIPTION = (
 #: them, so all their values are zero (checked before they are dropped).
 DROPPED_COMMODITIES: tuple[str, ...] = ('4200ID',)
 
-#: The Contents sheet's columns, each defined in the Dictionary.
+#: The Contents sheet's columns, each defined in the Dictionary. ``Source`` is
+#: only in the internal build.
 CONTENTS_COLUMNS: tuple[str, ...] = (
     'Sheet',
+    'Type',
     'Title',
     'Rows',
     'Columns',
@@ -85,6 +92,7 @@ CONTENTS_COLUMNS: tuple[str, ...] = (
     'Description',
     'Shape',
 )
+TRANSPOSED_NOTE = 'Shown as a column, transposed for readability.'
 
 
 class Cover(ta.NamedTuple):
@@ -117,7 +125,7 @@ REFERENCE_TABLES: tuple[tuple[str, str, str, str], ...] = (
         'columns of the matrices. Customs duties (4200ID) is left out: the '
         'multi-regional model has none, so all its values were zero.',
     ),
-    ('flows', 'Gases', GAS, 'The gas rows of the matrices, and their unit.'),
+    ('gases', 'Gases', GAS, 'The gas rows of the matrices: name and unit.'),
     (
         'gwps',
         'Global warming potentials',
@@ -142,26 +150,38 @@ def _build_info(config_name: str, git_sha: str) -> dict[str, ta.Any]:
     from bedrock.utils.config.usa_config import get_usa_config
 
     cfg = get_usa_config()
-    ceda = _ceda_us_files().metadata
+    mrio = _ceda_us_files().metadata
     return {
         'config_name': config_name,
-        'bedrock_git_sha': git_sha,
-        'import_emission_factors_version': cfg.import_emission_factors_version,
-        'ceda_bedrock_snapshot_key': ceda['bedrock_snapshot_key'],
-        'ceda_footprint_scope': ceda['footprint_scope'],
+        'us_model_git_sha': git_sha,
+        'mrio_build': cfg.import_emission_factors_version,
+        'mrio_input_snapshot_key': mrio['bedrock_snapshot_key'],
+        'mrio_footprint_scope': mrio['footprint_scope'],
     }
 
 
 def _dimensions() -> dict[str, pd.DataFrame]:
     """The reference tables for the axes, keyed by sheet name."""
-    from bedrock.publish.excel.writer import _build_flows_df
     from bedrock.transform.allocation.derived import load_ghg_flowable_gwps
 
     return {
         'commodities_meta': _commodities_meta(),
-        'flows': _build_flows_df(),
+        'gases': _gases(),
         'gwps': load_ghg_flowable_gwps(),
     }
+
+
+def _gases() -> pd.DataFrame:
+    """Each gas row of the matrices, its name and unit."""
+    from bedrock.publish.excel.writer import _build_flows_df
+
+    gases = _build_flows_df()['Flowable']
+    unnamed = sorted(set(gases) - set(GAS_NAMES))
+    if unnamed:
+        raise ValueError(f'no name for gases {unnamed}')
+    return pd.DataFrame(
+        {'Gas': gases, 'Name': gases.map(GAS_NAMES), 'Unit': 'kg CO2e'}
+    ).reset_index(drop=True)
 
 
 def _commodities_meta() -> pd.DataFrame:
@@ -244,34 +264,60 @@ def build_release(config_name: str, git_sha: str) -> Release:
     )
 
 
+def is_row_vector(value: pd.DataFrame | pd.Series) -> bool:
+    """One row over a model dimension, e.g. Total GHGs by commodity."""
+    return isinstance(value, pd.DataFrame) and value.shape[0] == 1
+
+
 def _shape(value: pd.DataFrame | pd.Series) -> str:
+    """Rows x columns in the model; a Series is a column vector, N x 1."""
+    if isinstance(value, pd.Series):
+        return f'{len(value)} x 1'
     return ' x '.join(str(n) for n in value.shape)
 
 
+def _type(name: str, value: pd.DataFrame | pd.Series) -> str:
+    if name == 'import_shares':
+        return 'table'
+    if isinstance(value, pd.Series) or is_row_vector(value):
+        return 'vector'
+    return 'matrix'
+
+
 def contents_frame(
-    release: Release, dimensions: dict[str, pd.DataFrame]
+    release: Release, dimensions: dict[str, pd.DataFrame], internal: bool = False
 ) -> pd.DataFrame:
-    """One row per sheet after the Dictionary: objects, then reference tables."""
-    rows = [
-        {
-            'Sheet': obj.name,
-            'Title': obj.title,
-            'Rows': obj.rows,
-            'Columns': obj.columns,
-            'Unit': obj.unit,
-            'Valuation': obj.valuation,
-            'Formula': obj.formula,
-            'Source': obj.source,
-            'Description': obj.description,
-            'Shape': _shape(release.values[obj.name]),
-        }
-        for obj in release.objects
-    ]
+    """One row per sheet after the Dictionary: objects, then reference tables.
+
+    ``internal`` keeps the Source column, for internal testing.
+    """
+    rows = []
+    for obj in release.objects:
+        value = release.values[obj.name]
+        description = obj.description
+        if is_row_vector(value):
+            description = f'{description} {TRANSPOSED_NOTE}'
+        rows.append(
+            {
+                'Sheet': obj.name,
+                'Type': _type(obj.name, value),
+                'Title': obj.title,
+                'Rows': obj.rows,
+                'Columns': obj.columns,
+                'Unit': obj.unit,
+                'Valuation': obj.valuation,
+                'Formula': obj.formula,
+                'Source': obj.source,
+                'Description': description,
+                'Shape': _shape(value),
+            }
+        )
     for sheet, title, row_label, description in REFERENCE_TABLES:
         if sheet in dimensions:
             rows.append(
                 {
                     'Sheet': sheet,
+                    'Type': 'table',
                     'Title': title,
                     'Rows': row_label,
                     'Source': 'bedrock',
@@ -279,7 +325,8 @@ def contents_frame(
                     'Shape': _shape(dimensions[sheet]),
                 }
             )
-    return pd.DataFrame(rows, columns=list(CONTENTS_COLUMNS)).fillna('')
+    columns = [c for c in CONTENTS_COLUMNS if internal or c != 'Source']
+    return pd.DataFrame(rows).reindex(columns=columns).fillna('')
 
 
 def cover_fields(release: Release, cover: Cover) -> dict[str, ta.Any]:
@@ -311,16 +358,98 @@ def _fill_cover(ws: Worksheet, fields: dict[str, ta.Any]) -> None:
             cell.number_format = 'yyyy-mm-dd'
 
 
-def _style_text_sheet(ws: Worksheet, widths: dict[str, float]) -> None:
+def _style_text_sheet(ws: Worksheet, widths: list[float]) -> None:
     """The template's font, a bold header, and wrapped text in wide columns."""
     from openpyxl.styles import Alignment, Font
+    from openpyxl.utils import get_column_letter
 
     for row in ws.iter_rows():
         for cell in row:
             cell.font = Font(name=TEMPLATE_FONT, bold=cell.row == 1)
             cell.alignment = Alignment(vertical='top', wrap_text=True)
-    for column, width in widths.items():
-        ws.column_dimensions[column].width = width
+    for i, width in enumerate(widths, start=1):
+        ws.column_dimensions[get_column_letter(i)].width = width
+
+
+def _codes_as_text(ws: Worksheet, header: bool, first_column: bool) -> None:
+    """Give the code cells Excel's Text format, so codes are never numbers."""
+    if header:
+        for cell in ws[1]:
+            cell.number_format = '@'
+    if first_column:
+        for (cell,) in ws.iter_rows(min_col=1, max_col=1):
+            cell.number_format = '@'
+
+
+#: Turns off Excel's "number stored as text" flag on a whole sheet.
+_IGNORE_NUMBER_AS_TEXT = (
+    '<ignoredErrors><ignoredError sqref="A1:XFD1048576" '
+    'numberStoredAsText="1"/></ignoredErrors>'
+)
+#: Elements that come after ignoredErrors in a worksheet (ECMA-376 order).
+_AFTER_IGNORED_ERRORS = (
+    '<smartTags',
+    '<drawing',
+    '<legacyDrawing',
+    '<legacyDrawingHF',
+    '<drawingHF',
+    '<picture',
+    '<oleObjects',
+    '<controls',
+    '<webPublishItems',
+    '<tableParts',
+    '<extLst',
+    '</worksheet>',
+)
+
+
+def _add_ignored_errors(sheet_xml: str) -> str:
+    if '<ignoredErrors' in sheet_xml:
+        return sheet_xml
+    at = min(
+        i for i in (sheet_xml.find(tag) for tag in _AFTER_IGNORED_ERRORS) if i >= 0
+    )
+    return sheet_xml[:at] + _IGNORE_NUMBER_AS_TEXT + sheet_xml[at:]
+
+
+def _ignore_number_stored_as_text(path: str, skip: tuple[str, ...]) -> None:
+    """Add Excel's ignore setting to every sheet but ``skip``.
+
+    openpyxl does not write ``ignoredErrors``, so it goes into the sheet XML of
+    the saved file.
+    """
+    import re
+    import shutil
+    import zipfile
+
+    with zipfile.ZipFile(path) as zin:
+        workbook_xml = zin.read('xl/workbook.xml').decode('utf-8')
+        rels_xml = zin.read('xl/_rels/workbook.xml.rels').decode('utf-8')
+        rel_target = dict(re.findall(r'Id="([^"]+)"[^>]*Target="([^"]+)"', rels_xml))
+        rel_target |= {
+            rid: target
+            for target, rid in re.findall(
+                r'Target="([^"]+)"[^>]*Id="([^"]+)"', rels_xml
+            )
+        }
+        skip_parts = {
+            'xl/' + rel_target[rid].lstrip('/').removeprefix('xl/')
+            for name, rid in re.findall(
+                r'<sheet [^>]*name="([^"]+)"[^>]*r:id="([^"]+)"', workbook_xml
+            )
+            if name in skip
+        }
+        tmp = f'{path}.tmp'
+        with zipfile.ZipFile(tmp, 'w', zipfile.ZIP_DEFLATED) as zout:
+            for item in zin.infolist():
+                data = zin.read(item.filename)
+                if (
+                    item.filename.startswith('xl/worksheets/sheet')
+                    and item.filename not in skip_parts
+                ):
+                    data = _add_ignored_errors(data.decode('utf-8')).encode('utf-8')
+                zout.writestr(item, data)
+    shutil.move(tmp, path)
 
 
 def download_template(dest_dir: str) -> str:
@@ -369,29 +498,44 @@ def _write_workbook(
                 ta.cast(pd.DataFrame, value).to_excel(
                     writer, sheet_name=obj.name, index=False, freeze_panes=(1, 0)
                 )
-            elif isinstance(value, pd.Series):
+                _codes_as_text(writer.sheets[obj.name], False, True)
+                continue
+            if isinstance(value, pd.Series):
                 value.rename(obj.name).to_frame().to_excel(
                     writer, sheet_name=obj.name, freeze_panes=(1, 1)
                 )
+            elif is_row_vector(value):
+                value.T.to_excel(writer, sheet_name=obj.name, freeze_panes=(1, 1))
             else:
                 value.to_excel(writer, sheet_name=obj.name, freeze_panes=(1, 1))
+            header_is_codes = obj.columns == COMMODITY and not is_row_vector(value)
+            _codes_as_text(writer.sheets[obj.name], header_is_codes, True)
         for name, frame in dimensions.items():
             frame.to_excel(writer, sheet_name=name, index=False, freeze_panes=(1, 0))
+            _codes_as_text(writer.sheets[name], False, name == 'commodities_meta')
+        widths = {
+            'Sheet': 16, 'Type': 9, 'Title': 30, 'Rows': 12, 'Columns': 12,
+            'Unit': 13, 'Valuation': 16, 'Formula': 45, 'Source': 16,
+            'Description': 80, 'Shape': 11,
+        }  # fmt: skip
         _style_text_sheet(
-            writer.sheets['Contents'],
-            {'A': 16, 'B': 30, 'C': 12, 'D': 12, 'E': 13, 'F': 16, 'G': 45,
-             'H': 16, 'I': 80, 'J': 11},
-        )  # fmt: skip
-        _style_text_sheet(writer.sheets['Dictionary'], {'A': 24, 'B': 24, 'C': 90})
+            writer.sheets['Contents'], [widths[str(c)] for c in contents.columns]
+        )
+        _style_text_sheet(writer.sheets['Dictionary'], [24, 24, 90])
+    _ignore_number_stored_as_text(path, skip=('Cover',))
 
 
 def write_release(
-    release: Release, cover: Cover, out_dir: str, template_path: str | None = None
+    release: Release,
+    cover: Cover,
+    out_dir: str,
+    template_path: str | None = None,
+    internal: bool = False,
 ) -> dict[str, str]:
     """Write the workbook and the metadata JSON; returns their paths.
 
     ``template_path`` is a local copy of the dataset template; without it the
-    template is downloaded from Drive.
+    template is downloaded from Drive. ``internal`` adds the Source column.
     """
     os.makedirs(out_dir, exist_ok=True)
     paths = {
@@ -399,8 +543,8 @@ def write_release(
         'json': os.path.join(out_dir, f'{release.name}_metadata.json'),
     }
     dimensions = _dimensions()
-    contents = contents_frame(release, dimensions)
-    dictionary = dictionary_frame(release.year)
+    contents = contents_frame(release, dimensions, internal=internal)
+    dictionary = dictionary_frame()
     with tempfile.TemporaryDirectory() as tmp:
         template = template_path or download_template(tmp)
         _write_workbook(

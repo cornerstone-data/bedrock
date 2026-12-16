@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime
 import json
 import typing as ta
+import zipfile
 from pathlib import Path
 
 import openpyxl
@@ -46,28 +47,60 @@ def _object(name: str, value: pd.DataFrame | pd.Series) -> ReleaseObject:
     )
 
 
+N = M.sum().to_frame('Total GHGs').T.rename_axis('indicator')
+
+
 def _release() -> writer.Release:
-    objects = [_object('M', M), _object('q', Q), _object('import_shares', SHARES)]
+    objects = [
+        _object('M', M),
+        _object('n', N),
+        _object('q', Q),
+        _object('import_shares', SHARES),
+    ]
     return writer.Release(
         'Cornerstone_USA_2024_abcdef1',
         2024,
-        {'bedrock_git_sha': 'abcdef1'},
+        {'us_model_git_sha': 'abcdef1'},
         objects,
         {obj.name: obj.getter() for obj in objects},
     )
 
 
-FLOWS = {'flows': pd.DataFrame({'Flowable': ['CH4', 'CO2']})}
+GASES = {
+    'gases': pd.DataFrame(
+        {
+            'Gas': ['CH4', 'CO2'],
+            'Name': ['Methane', 'Carbon dioxide'],
+            'Unit': 'kg CO2e',
+        }
+    )
+}
 COVER = writer.Cover(
     '1.0', 'A test dataset.', '10.0/test', date=datetime.date(2026, 12, 15)
 )
+SHEETS = ['M', 'n', 'q', 'import_shares', 'gases']
 
 
-def test_contents_has_every_sheet_and_shape() -> None:
-    contents = writer.contents_frame(_release(), FLOWS)
+def test_contents_has_every_sheet_type_and_shape() -> None:
+    contents = writer.contents_frame(_release(), GASES)
+    assert list(contents.columns) == [
+        c for c in writer.CONTENTS_COLUMNS if c != 'Source'
+    ]
+    assert contents['Sheet'].tolist() == SHEETS
+    assert contents['Shape'].tolist() == [
+        '2 x 2', '1 x 2', '2 x 1', '3 x 6', '2 x 3'
+    ]  # fmt: skip
+    assert contents['Type'].tolist() == [
+        'matrix', 'vector', 'vector', 'table', 'table'
+    ]  # fmt: skip
+    described = dict(zip(contents['Sheet'], contents['Description']))
+    assert described['n'].endswith(writer.TRANSPOSED_NOTE)
+    assert not described['q'].endswith(writer.TRANSPOSED_NOTE)
+
+
+def test_internal_contents_keep_the_source() -> None:
+    contents = writer.contents_frame(_release(), GASES, internal=True)
     assert list(contents.columns) == list(writer.CONTENTS_COLUMNS)
-    assert contents['Sheet'].tolist() == ['M', 'q', 'import_shares', 'flows']
-    assert contents['Shape'].tolist() == ['2 x 2', '2', '3 x 6', '2 x 1']
 
 
 def _template(path: Path) -> str:
@@ -88,15 +121,13 @@ def _template(path: Path) -> str:
 
 
 def test_write_release(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(writer, '_dimensions', lambda: FLOWS)
+    monkeypatch.setattr(writer, '_dimensions', lambda: GASES)
     paths = writer.write_release(
         _release(), COVER, str(tmp_path), template_path=_template(tmp_path)
     )
 
     book = openpyxl.load_workbook(paths['xlsx'])
-    assert book.sheetnames == [
-        'Cover', 'Contents', 'Dictionary', 'M', 'q', 'import_shares', 'flows'
-    ]  # fmt: skip
+    assert book.sheetnames == ['Cover', 'Contents', 'Dictionary', *SHEETS]
     cover = {
         row[1].value: row[2].value
         for row in book['Cover'].iter_rows(max_col=3)
@@ -111,30 +142,58 @@ def test_write_release(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
     m = pd.read_excel(paths['xlsx'], sheet_name='M', index_col=0)
     assert [str(c) for c in m.columns] == ['211000', '1111A0']
+    # The row vector is written as a column: one row per commodity.
+    assert [c.value for c in book['n']['A']] == ['sector', '211000', '1111A0']
+    assert book['n']['B1'].value == 'Total GHGs'
+    # Codes are text, in Text format, and Excel is told not to flag them.
+    assert book['M']['B1'].value == '211000'
+    assert book['M']['B1'].number_format == '@'
+    assert book['n']['A2'].number_format == '@'
+    with zipfile.ZipFile(paths['xlsx']) as z:
+        sheets = [
+            z.read(f).decode()
+            for f in z.namelist()
+            if f.startswith('xl/worksheets/sheet')
+        ]
+    flagged = sum('numberStoredAsText="1"' in x for x in sheets)
+    assert flagged == len(sheets) - 1  # all but the Cover
 
     assert set(paths) == {'xlsx', 'json'}
-    meta = json.loads(Path(paths['json']).read_text(encoding='utf-8'))
+    text = Path(paths['json']).read_text(encoding='utf-8')
+    meta = json.loads(text)
     assert meta['cover']['Dataset'] == 'US Matrices 2024'
-    assert [o['Sheet'] for o in meta['contents']] == [
-        'M', 'q', 'import_shares', 'flows'
-    ]  # fmt: skip
-    assert meta['dimensions']['flows'] == [{'Flowable': 'CH4'}, {'Flowable': 'CO2'}]
-
-
-def test_dictionary_defines_every_word_the_tables_use() -> None:
-    entries = dictionary_frame(2024)['Term']
-    terms = set(entries) | {t for entry in entries for t in entry.split(', ')}
-    used = set(writer.CONTENTS_COLUMNS) | {
-        'Sector', 'Country', 'CountryShare', 'Flowable', 'Gas', 'GWP100',
-        'Code', 'Name', 'Context', 'Unit', 'Total GHGs',
+    assert [o['Sheet'] for o in meta['contents']] == SHEETS
+    assert meta['dimensions']['gases'][0] == {
+        'Gas': 'CH4', 'Name': 'Methane', 'Unit': 'kg CO2e'
     }  # fmt: skip
+    assert 'ceda' not in text.lower() and 'bedrock' not in text.lower()
+
+
+def test_published_text_names_no_internal_tool() -> None:
+    texts = [str(v) for v in dictionary_frame().to_numpy().ravel()]
     for obj in release_objects():
-        used |= {obj.unit, obj.valuation, obj.source}
-        used |= set(obj.rows.split(' x ')) | set(obj.columns.split(' x '))
-    for _, _, rows, _ in writer.REFERENCE_TABLES:
-        used.add(rows)
-    missing = (used - {''}) - terms
-    assert not missing, sorted(missing)
+        texts += [obj.title, obj.rows, obj.columns, obj.unit, obj.valuation]
+        texts += [obj.formula, obj.description]
+    for table in writer.REFERENCE_TABLES:
+        texts += list(table)
+    texts += [str(v) for v in writer.Cover()]
+    found = [t for t in texts if 'ceda' in t.lower() or 'bedrock' in t.lower()]
+    assert not found, found
+
+
+def test_dictionary_defines_each_table_field_on_its_sheet() -> None:
+    dictionary = dictionary_frame()
+    sheets = {'import_shares'} | {table[0] for table in writer.REFERENCE_TABLES}
+    assert set(dictionary['Used in']) == sheets
+    defined = set(zip(dictionary['Used in'], dictionary['Term']))
+    columns = {
+        'import_shares': list(release_objects_module.IMPORT_SHARE_COLUMNS),
+        'commodities_meta': ['Code', 'Name'],
+        'gases': list(GASES['gases'].columns),
+        'gwps': ['Flowable', 'Gas', 'GWP100'],
+    }
+    needed = {(sheet, c) for sheet, cols in columns.items() for c in cols}
+    assert needed == defined
 
 
 def test_indicator_row_is_total_ghgs() -> None:

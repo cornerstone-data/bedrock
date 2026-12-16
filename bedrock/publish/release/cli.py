@@ -74,6 +74,12 @@ def _set_config(config_name: str, version: str | None) -> None:
     help='Local copy of the dataset template; skips the Drive download.',
 )
 @click.option(
+    '--internal',
+    is_flag=True,
+    help='Add the Source column to Contents (which model computes each table), '
+    'for internal testing.',
+)
+@click.option(
     '--upload_to_drive',
     is_flag=True,
     help='Also put the workbook in the US Matrices Drive folder.',
@@ -92,6 +98,7 @@ def publish(
     doi: str,
     authors: str,
     template: str | None,
+    internal: bool,
     upload_to_drive: bool,
     output_dir: str | None,
 ) -> None:
@@ -110,7 +117,11 @@ def publish(
     release = build_release(config_name, GIT_HASH_LONG)
     cover = Cover(dataset_version, description, doi, authors)
     paths = write_release(
-        release, cover, output_dir or _DEFAULT_OUTPUT_DIR, template_path=template
+        release,
+        cover,
+        output_dir or _DEFAULT_OUTPUT_DIR,
+        template_path=template,
+        internal=internal,
     )
     if upload_to_drive:
         drive_id = upload_workbook(paths['xlsx'])
