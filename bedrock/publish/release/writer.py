@@ -1,6 +1,6 @@
 """Write one year of the US model release: a workbook and its metadata.
 
-Two files, named ``Cornerstone_USA_{year}_{bedrock sha}``:
+Two files, named ``Cornerstone_EEIO_v{major}_{minor}_US_{year}``:
 
 - ``.xlsx``, written into the Cornerstone dataset template (a Drive file,
   downloaded at each build), in this order:
@@ -58,7 +58,11 @@ TEMPLATE_FONT = 'DM Sans'
 DATASET_VERSION = '1.0-2026'
 DATASET_DOI = 'http://doi.org/10.5281/zenodo.25261443'
 DATASET_DATE = datetime.date(2026, 12, 17)
-DATASET_AUTHORS = 'See the dataset page for authors and a recommended citation.'
+DATASET_AUTHORS = 'Ingwersen, W., Young, B., Vendries, J., Birney, C. and Li, M.'
+#: Must match the template's Publisher, which the citation repeats.
+DATASET_PUBLISHER = 'Cornerstone Sustainability Data Initiative'
+#: The code that built the release, at the commit it was built from.
+REPO_URL = 'https://github.com/cornerstone-data/bedrock'
 DATASET_DESCRIPTION = (
     'This dataset includes a set of matrices and supporting data for the United '
     'States from Cornerstone EEIO model v1-2026 for each year from 2017-2024. The '
@@ -107,7 +111,6 @@ class Cover(ta.NamedTuple):
 
 
 class Release(ta.NamedTuple):
-    name: str
     year: int
     #: Where the release came from; in the json only.
     build: dict[str, ta.Any]
@@ -137,12 +140,18 @@ REFERENCE_TABLES: tuple[tuple[str, str, str, str], ...] = (
 )
 
 
-def release_name(year: int, git_sha: str) -> str:
-    return f'Cornerstone_USA_{year}_{git_sha[:7]}'
+def release_name(year: int, version: str) -> str:
+    """``Cornerstone_EEIO_v1_0_US_2024`` for version ``1.0-2026``."""
+    major_minor = version.split('-')[0].replace('.', '_')
+    return f'Cornerstone_EEIO_v{major_minor}_US_{year}'
+
+
+#: The dataset the DOI is for: every year's file together.
+DATASET_NAME = 'US Matrices'
 
 
 def dataset_title(year: int) -> str:
-    return f'US Matrices {year}'
+    return f'{DATASET_NAME} {year}'
 
 
 def _build_info(config_name: str, git_sha: str) -> dict[str, ta.Any]:
@@ -256,7 +265,6 @@ def build_release(config_name: str, git_sha: str) -> Release:
     values = drop_commodities(values)
     year = cfg.model_base_year
     return Release(
-        release_name(year, git_sha),
         year,
         _build_info(config_name, git_sha),
         objects,
@@ -329,20 +337,45 @@ def contents_frame(
     return pd.DataFrame(rows).reindex(columns=columns).fillna('')
 
 
+def generated_from(release: Release) -> str:
+    """Where the release came from: the code at its commit, and the config."""
+    sha = release.build['us_model_git_sha']
+    config = release.build['config_name']
+    return f'Generated from {REPO_URL}/tree/{sha} using the {config} model config.'
+
+
+def citation(cover: Cover) -> str:
+    """Authors. (Year). Dataset name. Version. Publisher. DOI.
+
+    The DOI is for every year's file, so the name has no year.
+    """
+    return (
+        f'{cover.authors} ({cover.date.year}). {DATASET_NAME}. '
+        f'Version {cover.version}. {DATASET_PUBLISHER}. {cover.doi}'
+    )
+
+
 def cover_fields(release: Release, cover: Cover) -> dict[str, ta.Any]:
     """The Cover sheet's values, by the label in its column B."""
     return {
         'Dataset': dataset_title(release.year),
         'Version': cover.version,
-        'Description': cover.description,
+        'Description': f'{cover.description} {generated_from(release)}',
         'Date': cover.date,
         'Authors': cover.authors,
         'DOI': cover.doi,
+        'Recommended Citation': citation(cover),
     }
+
+
+#: Cover fields whose cell links to the DOI.
+_DOI_LINKED = ('DOI', 'Recommended Citation')
 
 
 def _fill_cover(ws: Worksheet, fields: dict[str, ta.Any]) -> None:
     """Put each value in column C, next to its label in column B."""
+    from openpyxl.styles import Font
+
     label_rows = {
         ws.cell(row, 2).value: row
         for row in range(1, ws.max_row + 1)
@@ -351,11 +384,24 @@ def _fill_cover(ws: Worksheet, fields: dict[str, ta.Any]) -> None:
     missing = set(fields) - set(label_rows)
     if missing:
         raise ValueError(f'the template Cover has no {sorted(missing)} fields')
+    publisher = (
+        ws.cell(label_rows['Publisher'], 3).value if 'Publisher' in label_rows else None
+    )
+    if publisher != DATASET_PUBLISHER:
+        raise ValueError(
+            f'the template Publisher is {publisher!r}, the citation says '
+            f'{DATASET_PUBLISHER!r}'
+        )
     for label, value in fields.items():
         cell = ws.cell(label_rows[label], 3)
         cell.value = value
         if isinstance(value, datetime.date):
             cell.number_format = 'yyyy-mm-dd'
+        if label in _DOI_LINKED and fields.get('DOI'):
+            cell.hyperlink = fields['DOI']
+            cell.font = Font(
+                name=cell.font.name, sz=cell.font.sz, color='0563C1', underline='single'
+            )
 
 
 def _style_text_sheet(ws: Worksheet, widths: list[float]) -> None:
@@ -538,9 +584,10 @@ def write_release(
     template is downloaded from Drive. ``internal`` adds the Source column.
     """
     os.makedirs(out_dir, exist_ok=True)
+    name = release_name(release.year, cover.version)
     paths = {
-        'xlsx': os.path.join(out_dir, f'{release.name}.xlsx'),
-        'json': os.path.join(out_dir, f'{release.name}_metadata.json'),
+        'xlsx': os.path.join(out_dir, f'{name}.xlsx'),
+        'json': os.path.join(out_dir, f'{name}_metadata.json'),
     }
     dimensions = _dimensions()
     contents = contents_frame(release, dimensions, internal=internal)

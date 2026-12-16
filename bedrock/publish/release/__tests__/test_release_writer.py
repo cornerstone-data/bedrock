@@ -58,9 +58,8 @@ def _release() -> writer.Release:
         _object('import_shares', SHARES),
     ]
     return writer.Release(
-        'Cornerstone_USA_2024_abcdef1',
         2024,
-        {'us_model_git_sha': 'abcdef1'},
+        {'us_model_git_sha': 'a' * 40, 'config_name': '2026_usa_cornerstone_v1_0'},
         objects,
         {obj.name: obj.getter() for obj in objects},
     )
@@ -76,7 +75,11 @@ GASES = {
     )
 }
 COVER = writer.Cover(
-    '1.0', 'A test dataset.', '10.0/test', date=datetime.date(2026, 12, 15)
+    '1.0-2026',
+    'A test dataset.',
+    'http://doi.org/10.0/test',
+    'Doe, J.',
+    date=datetime.date(2026, 12, 15),
 )
 SHEETS = ['M', 'n', 'q', 'import_shares', 'gases']
 
@@ -113,7 +116,7 @@ def _template(path: Path) -> str:
     PILImage.new('RGB', (4, 4)).save(logo)
     ws.add_image(Image(str(logo)), 'A1')
     labels = ['Dataset', 'Version', 'Description', 'Date', 'Authors', 'Publisher']
-    for row, label in enumerate([*labels, 'DOI'], start=5):
+    for row, label in enumerate([*labels, 'DOI', 'Recommended Citation'], 5):
         ws.cell(row, 2, label)
     ws.cell(10, 3, 'Cornerstone Sustainability Data Initiative')
     book.save(path / 'template.xlsx')
@@ -133,9 +136,20 @@ def test_write_release(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         for row in book['Cover'].iter_rows(max_col=3)
         if row[1].value is not None
     }
+    assert Path(paths['xlsx']).name == 'Cornerstone_EEIO_v1_0_US_2024.xlsx'
     assert cover['Dataset'] == 'US Matrices 2024'
-    assert cover['Version'] == '1.0'
-    assert cover['DOI'] == '10.0/test'
+    assert cover['Version'] == '1.0-2026'
+    assert cover['DOI'] == 'http://doi.org/10.0/test'
+    assert cover['Description'] == (
+        'A test dataset. Generated from https://github.com/cornerstone-data/bedrock'
+        f'/tree/{"a" * 40} using the 2026_usa_cornerstone_v1_0 model config.'
+    )
+    assert cover['Recommended Citation'] == (
+        'Doe, J. (2026). US Matrices. Version 1.0-2026. Cornerstone '
+        'Sustainability Data Initiative. http://doi.org/10.0/test'
+    )
+    for row in (11, 12):  # DOI and the citation link to the DOI
+        assert book['Cover'].cell(row, 3).hyperlink.target == cover['DOI']
     assert cover['Date'] == datetime.datetime(2026, 12, 15)
     assert cover['Publisher'] == 'Cornerstone Sustainability Data Initiative'
     assert len(book['Cover']._images) == 1  # the template's logo is kept
@@ -166,6 +180,8 @@ def test_write_release(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert meta['dimensions']['gases'][0] == {
         'Gas': 'CH4', 'Name': 'Methane', 'Unit': 'kg CO2e'
     }  # fmt: skip
+    # Only the link to the code names it.
+    text = text.replace(writer.REPO_URL, '')
     assert 'ceda' not in text.lower() and 'bedrock' not in text.lower()
 
 
