@@ -8,6 +8,7 @@ import pytest
 
 from bedrock.transform.eeio.footprint import (
     FootprintParts,
+    check_M_parts,
     compute_consumption_footprint,
     compute_footprint_parts,
     compute_household_direct,
@@ -93,3 +94,26 @@ def test_household_direct_emissions_are_added_by_gas() -> None:
     with_h = compute_consumption_footprint(_parts(), h_h)
     assert with_h['CO2'] - without['CO2'] == pytest.approx(500.0)
     assert with_h['CH4'] == pytest.approx(without['CH4'])
+
+
+def _check(M: pd.DataFrame) -> float:
+    return check_M_parts(M=M, M_d=compute_M_d(B=B, A_d=A_D), M_m=M_M, A_m=A_M, A_d=A_D)
+
+
+M_FULL = compute_M_with_imports(B=B, M_m=M_M, A_m=A_M, A_d=A_D)
+
+
+def test_m_parts_check_passes_on_the_model() -> None:
+    assert _check(M_FULL) < 1e-12
+
+
+def test_m_below_m_d_fails() -> None:
+    M = M_FULL.copy()
+    M.iloc[1, 0] = compute_M_d(B=B, A_d=A_D).to_numpy()[1, 0] - 0.5
+    with pytest.raises(ValueError, match='below M_d'):
+        _check(M)
+
+
+def test_parts_that_do_not_add_up_fail() -> None:
+    with pytest.raises(ValueError, match='differs from M_m A_m L_d'):
+        _check(M_FULL * 1.01)

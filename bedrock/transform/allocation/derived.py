@@ -437,54 +437,95 @@ def load_household_direct_emissions() -> pd.Series[float]:
     return e_h
 
 
-def _load_E_by_gas_and_sector() -> pd.DataFrame:
-    """The GHG FBS as kg CO2e, gas x model sector, final demand columns kept."""
+# Align flow names with temporary mapping
+_GAS_MAP = {
+    # CO2
+    'Carbon dioxide': 'CO2',
+    # CH4
+    'Methane': 'CH4_fossil',
+    # N2O
+    'Nitrous oxide': 'N2O',
+    # NF3
+    'Nitrogen trifluoride': 'NF3',
+    # SF6
+    'Sulfur hexafluoride': 'SF6',
+    # HFCs (all beginning with HFC- or explicitly HFC)
+    'HFC, PFC and SF6 F-HTFs': 'HFCs',  # mixed basket → assign to HFCs?
+    # 'HFC-125': 'HFCs',
+    # 'HFC-134a': 'HFCs',
+    # 'HFC-143a': 'HFCs',
+    # 'HFC-227ea': 'HFCs',
+    # 'HFC-23': 'HFCs',
+    # 'HFC-236fa': 'HFCs',
+    # 'HFC-32': 'HFCs',
+    'HFCs and PFCs, unspecified': 'HFCs',  # ambiguous → can also map to 'PFCs'
+    # PFCs
+    'Carbon tetrafluoride': 'CF4',
+    'Hexafluoroethane': 'C2F6',
+    'PFC': 'PFCs',
+    'Perfluorocyclobutane': 'c-C4F8',
+    'Perfluoropropane': 'C3F8',
+}
+
+
+def _gwp_by_flowable() -> dict[str, float]:
+    """The GWP each flowable is multiplied by to reach kg CO2e."""
+    gwps: dict[str, float] = {k: v for k, v in GWP100_AR6_FULL.items()}
+    gwps['HFCs'] = 1  # should already be in CO2e
+    gwps['PFCs'] = 1  # should already be in CO2e
+    return gwps
+
+
+def _gas_of_flowable() -> dict[str, str]:
+    """The gas row of E that each flowable is summed into."""
+    reverse = {m: g for g, members in GHG_MAPPING.items() for m in members}
+    # some flows are not in GHG_MAPPING for some reason
+    reverse['HFC-227ea'] = 'HFCs'
+    reverse['c-C4F8'] = 'PFCs'
+    reverse['CH4_fossil'] = 'CH4'
+    reverse['CH4_non_fossil'] = 'CH4'
+    return reverse
+
+
+def _load_ghg_fbs_by_flowable() -> pd.DataFrame:
+    """The GHG FBS on model sectors, flowables named, biogenic CH4 split off."""
     fbs = _load_cornerstone_ghg_fbs_from_gcs(
         base_name=_select_cornerstone_ghg_fbs_base_name()
     )
 
     fbs = map_fbs_sectors_to_model_schema(fbs)
     fbs = resplit_waste_use_emissions(fbs)
-
-    # Align flow names with temporary mapping
-    gas_map = {
-        # CO2
-        'Carbon dioxide': 'CO2',
-        # CH4
-        'Methane': 'CH4_fossil',
-        # N2O
-        'Nitrous oxide': 'N2O',
-        # NF3
-        'Nitrogen trifluoride': 'NF3',
-        # SF6
-        'Sulfur hexafluoride': 'SF6',
-        # HFCs (all beginning with HFC- or explicitly HFC)
-        'HFC, PFC and SF6 F-HTFs': 'HFCs',  # mixed basket → assign to HFCs?
-        # 'HFC-125': 'HFCs',
-        # 'HFC-134a': 'HFCs',
-        # 'HFC-143a': 'HFCs',
-        # 'HFC-227ea': 'HFCs',
-        # 'HFC-23': 'HFCs',
-        # 'HFC-236fa': 'HFCs',
-        # 'HFC-32': 'HFCs',
-        'HFCs and PFCs, unspecified': 'HFCs',  # ambiguous → can also map to 'PFCs'
-        # PFCs
-        'Carbon tetrafluoride': 'CF4',
-        'Hexafluoroethane': 'C2F6',
-        'PFC': 'PFCs',
-        'Perfluorocyclobutane': 'c-C4F8',
-        'Perfluoropropane': 'C3F8',
-    }
-    fbs['Flowable'] = fbs['Flowable'].map(gas_map).fillna(fbs['Flowable'])
+    fbs['Flowable'] = fbs['Flowable'].map(_GAS_MAP).fillna(fbs['Flowable'])
 
     # Biogenic CH4 → CH4_non_fossil (AR6 27.0) via table family + sector.
     apply_ch4_non_fossil_flowable(fbs)
+    return fbs
+
+
+def load_ghg_flowable_gwps() -> pd.DataFrame:
+    """Each flowable in the GHG FBS, the gas row it joins and its GWP.
+
+    The GWPs that turn the FBS into kg CO2e before E is summed into gas rows,
+    so B, M and household emissions are already in kg CO2e.
+    """
+    flowables = sorted(_load_ghg_fbs_by_flowable()['Flowable'].unique())
+    gwps = _gwp_by_flowable()
+    gases = _gas_of_flowable()
+    return pd.DataFrame(
+        {
+            'Flowable': flowables,
+            'Gas': [gases.get(f, f) for f in flowables],
+            'GWP100': [gwps.get(f) for f in flowables],
+        }
+    )
+
+
+def _load_E_by_gas_and_sector() -> pd.DataFrame:
+    """The GHG FBS as kg CO2e, gas x model sector, final demand columns kept."""
+    fbs = _load_ghg_fbs_by_flowable()
 
     # Convert values to CO2e
-    ghg_mapping: dict[str, float] = {k: v for k, v in GWP100_AR6_FULL.items()}
-    ghg_mapping['HFCs'] = 1  # should already be in CO2e
-    ghg_mapping['PFCs'] = 1  # should already be in CO2e
-    fbs['CO2e'] = fbs['FlowAmount'] * fbs['Flowable'].map(ghg_mapping)
+    fbs['CO2e'] = fbs['FlowAmount'] * fbs['Flowable'].map(_gwp_by_flowable())
 
     # fbs.to_csv('GHG_CEDA_fbs_bea.csv')
 
@@ -498,12 +539,7 @@ def _load_E_by_gas_and_sector() -> pd.DataFrame:
     )
 
     # Collapse across flows
-    reverse = {m: g for g, members in GHG_MAPPING.items() for m in members}
-    # some flows are not in GHG_MAPPING for some reason
-    reverse['HFC-227ea'] = 'HFCs'
-    reverse['c-C4F8'] = 'PFCs'
-    reverse['CH4_fossil'] = 'CH4'
-    reverse['CH4_non_fossil'] = 'CH4'
+    reverse = _gas_of_flowable()
     new_index = E_usa.index.map(lambda x: reverse.get(x, x))
     return E_usa.groupby(new_index).agg('sum')
 

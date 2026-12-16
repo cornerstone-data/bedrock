@@ -4,8 +4,8 @@ One release per year. The objects are the US model with imports at their foreign
 emissions (``use_import_emission_factors`` on): ceda's US requirements, direct
 emissions and final demand, bedrock's emissions per dollar built from them
 (``transform/eeio/footprint.py``), bedrock's output and household emissions, and
-ceda's import shares. Names are bedrock's own; the equations are numbered as in
-EPA 600/R-23/319, Appendix C.
+ceda's import shares. Names are bedrock's own. Every matrix and vector is
+indexed by commodity; nothing is by industry.
 
 ``Adom``, ``Aimp`` and ``B`` are ceda's US matrices: ceda rebalances trade and
 adds international air and water CO2, so they differ from the ``Adom_USA``,
@@ -22,9 +22,10 @@ from collections.abc import Callable
 import pandas as pd
 
 COMMODITY = 'commodity'
-INDUSTRY = 'industry'
 GAS = 'gas'
 INDICATOR = 'indicator'
+#: The one indicator row: every gas summed.
+TOTAL_GHGS = 'Total GHGs'
 
 USD_PER_USD = 'USD/USD'
 KG_PER_USD = 'kg CO2e/USD'
@@ -32,7 +33,8 @@ USD = 'USD'
 KG = 'kg CO2e'
 
 PRODUCER = 'producer'
-PORT = 'US port value (customs value, freight, insurance, duty)'
+#: Customs value plus freight, insurance and duty; defined in the Dictionary.
+PORT = 'US port value'
 
 BEDROCK = 'bedrock'
 CEDA = 'ceda'
@@ -44,7 +46,7 @@ class ReleaseObject(ta.NamedTuple):
 
     name: str
     title: str
-    #: What the rows are: commodity, industry, gas or indicator.
+    #: What the rows are: commodity, gas or indicator.
     rows: str
     #: What the columns are; empty for a vector.
     columns: str
@@ -72,12 +74,6 @@ def _final_demand() -> ta.Any:
     from bedrock.transform.eeio.derived import derive_ceda_us_final_demand_usa
 
     return derive_ceda_us_final_demand_usa()
-
-
-def _C() -> pd.DataFrame:
-    from bedrock.transform.eeio.derived import derive_C_usa
-
-    return derive_C_usa()
 
 
 def _Adom() -> pd.DataFrame:
@@ -137,23 +133,37 @@ def _Mimp_fd() -> pd.DataFrame:
     return ta.cast(pd.DataFrame, M_m_fd)
 
 
-def _characterize(M: pd.DataFrame) -> pd.DataFrame:
-    """``C M``: kg CO2e of every gas summed into one indicator row."""
-    out = _C() @ M
+def _sum_gases(M: pd.DataFrame) -> pd.DataFrame:
+    """kg CO2e of every gas summed into one row: the rows are already CO2e."""
+    out = M.sum(axis=0).to_frame(TOTAL_GHGS).T
+    out.index.name = INDICATOR
     out.columns.name = M.columns.name
     return out
 
 
+def _n_margin() -> pd.DataFrame:
+    """``n A_margin``: emissions of the margins on each commodity bought."""
+    n = _sum_gases(_M())
+    A_margin = _A_margin().reindex(index=n.columns, columns=n.columns)
+    if A_margin.isna().to_numpy().any():
+        raise ValueError('A_margin does not cover the commodities of n')
+    out = n @ A_margin
+    out.columns.name = n.columns.name
+    return out
+
+
 def _q() -> pd.Series:
-    from bedrock.publish.model_objects import get_q
+    """``Ldom y_nab``: ceda's y_nab is ``q - Adom q``, so this gives back q."""
+    Ldom = _Ldom()
+    q = Ldom @ _final_demand().y_nab.reindex(Ldom.columns).fillna(0.0)
+    q.name = 'q'
+    return ta.cast(pd.Series, q)
 
-    return get_q()
 
-
-def _x() -> pd.Series:
-    from bedrock.publish.model_objects import get_x
-
-    return get_x()
+def _E() -> pd.DataFrame:
+    """``B diag(q)``: emissions by gas and commodity, from ceda's B."""
+    B = _B()
+    return B * _q().reindex(B.columns).to_numpy()
 
 
 def _exports() -> pd.Series:
@@ -167,16 +177,28 @@ def _household() -> pd.Series:
     return derive_household_direct_emissions_usa()
 
 
+IMPORT_SHARE_COLUMNS: tuple[str, ...] = ('Sector', 'Country', 'CountryShare')
+
+
 def _import_shares() -> pd.DataFrame:
+    """Each country's share of US imports of each commodity, all uses together.
+
+    ceda's ``total`` rows (industry and final use), with country names.
+    """
+    from bedrock.publish.release.countries import country_name
     from bedrock.transform.eeio.derived import derive_ceda_import_shares_usa
 
-    return derive_ceda_import_shares_usa()
+    shares = derive_ceda_import_shares_usa()
+    shares = shares.loc[shares['Use'] == 'total', list(IMPORT_SHARE_COLUMNS)]
+    return shares.assign(Country=shares['Country'].map(country_name)).reset_index(
+        drop=True
+    )
 
 
 def release_objects() -> list[ReleaseObject]:
-    """Every object in the release, in workbook order."""
+    """Every object in the release, in alphabetical order (the workbook's)."""
     C, CI = COMMODITY, COMMODITY
-    return [
+    objects = [
         # --- requirements ---
         ReleaseObject(
             'Adom',
@@ -185,9 +207,10 @@ def release_objects() -> list[ReleaseObject]:
             CI,
             USD_PER_USD,
             PRODUCER,
-            'Adom',
+            'Adom = A_mrio[US, US]',
             CEDA,
-            'Inputs from US producers per dollar of each commodity. ceda US_domestic_A.',
+            'Inputs from US producers per dollar of each commodity: the US-to-US '
+            'block of the multi-regional A, A_mrio. ceda US_domestic_A.',
             _Adom,
         ),
         ReleaseObject(
@@ -197,10 +220,14 @@ def release_objects() -> list[ReleaseObject]:
             CI,
             USD_PER_USD,
             PORT,
-            'Aimp',
+            'Aimp[i, j] = sum over countries c of A_mrio[(c, i), (US, j)] '
+            '/ (1 - duty_i - charges_i)',
             CEDA,
-            'Imported inputs per dollar of each commodity, at US port value. '
-            'ceda US_import_A, after ceda rebalances trade.',
+            'Imported inputs per dollar of each commodity: imports from every '
+            'country into US industries in the multi-regional A, A_mrio, after '
+            'trade is rebalanced, scaled up from the exporter\'s price to US port value by the '
+            'shares of duty and of freight and insurance in imports of each '
+            'commodity. ceda US_import_A.',
             _Aimp,
         ),
         ReleaseObject(
@@ -248,13 +275,30 @@ def release_objects() -> list[ReleaseObject]:
             CI,
             USD_PER_USD,
             PRODUCER,
-            'A_margin',
+            'A_margin[i, j] = margin paid to margin commodity i on purchases of j '
+            '/ producer value of j',
             BEDROCK,
             'Trade and transport margin, by margin commodity (rows), per dollar '
-            'of each commodity bought at producer price (columns).',
+            'of each commodity bought at producer price (columns), from each '
+            'commodity\'s own margins in the Margins table. Electricity delivery '
+            'is a margin on electricity.',
             _A_margin,
         ),
-        # --- emissions per dollar ---
+        # --- emissions ---
+        ReleaseObject(
+            'E',
+            'Emissions by commodity',
+            GAS,
+            C,
+            KG,
+            '',
+            'E = B diag(q)',
+            BOTH,
+            'Emissions of US producers, by the commodity they make. Sums to '
+            'bedrock\'s industry emissions plus the international air and water '
+            'CO2 that ceda adds to B.',
+            _E,
+        ),
         ReleaseObject(
             'B',
             'Direct emissions',
@@ -262,10 +306,14 @@ def release_objects() -> list[ReleaseObject]:
             C,
             KG_PER_USD,
             PRODUCER,
-            'B',
+            'B = E_ind x^-1 V q^-1',
             CEDA,
-            'Emissions of US producers per dollar of output. ceda US_B: bedrock '
-            'B_USA plus US carriers\' international air and water CO2.',
+            'Emissions of US producers per dollar of output. E_ind is emissions '
+            'by gas and industry in kg CO2e (kg of each flowable times its GWP, '
+            'in the gwps sheet), x industry output, V the Make table and q '
+            'commodity output. '
+            'ceda US_B: bedrock B_USA plus US carriers\' international air and '
+            'water CO2.',
             _B,
         ),
         ReleaseObject(
@@ -275,7 +323,7 @@ def release_objects() -> list[ReleaseObject]:
             C,
             KG_PER_USD,
             PRODUCER,
-            'Mdom = B Ldom (eq. 16)',
+            'Mdom = B Ldom',
             BOTH,
             'Emissions in the US, direct and indirect, per dollar of each '
             'commodity made in the US.',
@@ -288,7 +336,7 @@ def release_objects() -> list[ReleaseObject]:
             C,
             KG_PER_USD,
             PRODUCER,
-            'M = Mdom + Mimp Aimp Ldom (eq. 16-18)',
+            'M = Mdom + Mimp Aimp Ldom',
             BOTH,
             'Emissions in the US and abroad, direct and indirect, per dollar of '
             'each commodity made in the US. Checked against ceda\'s US M.',
@@ -301,10 +349,14 @@ def release_objects() -> list[ReleaseObject]:
             C,
             KG_PER_USD,
             PORT,
-            'Mimp',
+            'Mimp[:, j] = sum over countries c of w_cj M_mrio[:, (c, j)] '
+            '(1 - duty_j - charges_j)',
             CEDA,
             'Emissions abroad per dollar of each commodity imported for use by US '
-            'industries. ceda US_import_emission_factors, Use = intermediate.',
+            'industries. w_cj is country c\'s share of US industries\' imports of '
+            'j and M_mrio[:, (c, j)] is total emissions per dollar of j made in c. '
+            'The last term moves the factor from the exporter\'s price to US port '
+            'value. ceda US_import_emission_factors, Use = intermediate.',
             _Mimp,
         ),
         ReleaseObject(
@@ -314,72 +366,74 @@ def release_objects() -> list[ReleaseObject]:
             C,
             KG_PER_USD,
             PORT,
-            'Mimp_fd',
+            'Mimp_fd[:, j] = sum over countries c of w_fd,cj M_mrio[:, (c, j)] '
+            '(1 - duty_j - charges_j)',
             CEDA,
             'Emissions abroad per dollar of each commodity imported for final '
-            'users. ceda US_import_emission_factors, Use = final.',
+            'users. As Mimp, with w_fd,cj country c\'s share of US final users\' '
+            'imports of j. ceda US_import_emission_factors, Use = final.',
             _Mimp_fd,
         ),
         # --- totals by indicator ---
         ReleaseObject(
-            'D',
+            'd',
             'Direct emissions, total',
             INDICATOR,
             C,
             KG_PER_USD,
             PRODUCER,
-            'D = C B',
+            'd = sum of B over gases',
             BOTH,
             'B summed over gases.',
-            lambda: _characterize(_B()),
+            lambda: _sum_gases(_B()),
         ),
         ReleaseObject(
-            'Ndom',
+            'ndom',
             'Domestic total emissions, total',
             INDICATOR,
             C,
             KG_PER_USD,
             PRODUCER,
-            'Ndom = C Mdom',
+            'ndom = sum of Mdom over gases',
             BOTH,
             'Mdom summed over gases.',
-            lambda: _characterize(_Mdom()),
+            lambda: _sum_gases(_Mdom()),
         ),
         ReleaseObject(
-            'N',
+            'n',
             'Total emissions, total',
             INDICATOR,
             C,
             KG_PER_USD,
             PRODUCER,
-            'N = C M (eq. 19)',
+            'n = sum of M over gases',
             BOTH,
             'M summed over gases.',
-            lambda: _characterize(_M()),
+            lambda: _sum_gases(_M()),
         ),
         ReleaseObject(
-            'Nimp',
+            'nimp',
             'Import emission factors, industry use, total',
             INDICATOR,
             C,
             KG_PER_USD,
             PORT,
-            'Nimp = C Mimp',
+            'nimp = sum of Mimp over gases',
             BOTH,
             'Mimp summed over gases.',
-            lambda: _characterize(_Mimp()),
+            lambda: _sum_gases(_Mimp()),
         ),
         ReleaseObject(
-            'Nimp_fd',
+            'nimp_fd',
             'Import emission factors, final use, total',
             INDICATOR,
             C,
             KG_PER_USD,
             PORT,
-            'Nimp_fd = C Mimp_fd',
+            'nimp_fd = sum of Mimp_fd over gases',
             BOTH,
             'Mimp_fd summed over gases.',
-            lambda: _characterize(_Mimp_fd()),
+            lambda: _sum_gases(_Mimp_fd()),
         ),
         # --- output and final demand ---
         ReleaseObject(
@@ -389,22 +443,10 @@ def release_objects() -> list[ReleaseObject]:
             '',
             USD,
             PRODUCER,
-            'q',
-            BEDROCK,
+            'q = Ldom y_nab',
+            BOTH,
             'Output of each commodity by US producers.',
             _q,
-        ),
-        ReleaseObject(
-            'x',
-            'Industry output',
-            INDUSTRY,
-            '',
-            USD,
-            PRODUCER,
-            'x',
-            BEDROCK,
-            'Output of each US industry.',
-            _x,
         ),
         ReleaseObject(
             'y_c_dom',
@@ -413,7 +455,7 @@ def release_objects() -> list[ReleaseObject]:
             '',
             USD,
             PRODUCER,
-            'y_c,d (eq. 2)',
+            'y_c_dom',
             CEDA,
             'Households, investment and government buying from US producers. No '
             'exports. ceda US_y_c, domestic.',
@@ -426,7 +468,7 @@ def release_objects() -> list[ReleaseObject]:
             '',
             USD,
             PORT,
-            'y_c,m (eq. 3)',
+            'y_c_imp',
             CEDA,
             'Households, investment and government buying imports. ceda US_y_c, '
             'imported.',
@@ -439,7 +481,7 @@ def release_objects() -> list[ReleaseObject]:
             '',
             USD,
             PRODUCER,
-            'y_nab = y_c,d + exports',
+            'y_nab = y_c_dom + exports',
             CEDA,
             'Final consumption from US producers plus exports. ceda US_y_nab.',
             lambda: _final_demand().y_nab,
@@ -451,38 +493,57 @@ def release_objects() -> list[ReleaseObject]:
             '',
             USD,
             PRODUCER,
-            'y_nab - y_c,d',
+            'exports = y_nab - y_c_dom',
             CEDA,
             'Exports of each commodity, as ceda balances them.',
             _exports,
         ),
-        # --- households ---
+        # --- final users ---
         ReleaseObject(
-            'h',
-            'Household direct emissions',
+            'e_fd',
+            'Final user direct emissions',
             GAS,
             '',
             KG,
             '',
-            'h_h = e_h (eq. 6)',
+            'e_fd',
             BEDROCK,
-            'Emissions of US households themselves: vehicles, home fuel use, '
-            'septic systems, refrigerants. F01000 in the GHG FBS.',
+            'Emissions of US final users themselves, not of any commodity they '
+            'buy: vehicles, home fuel use, septic systems, refrigerants. Not part '
+            'of E. From the final demand emissions in the GHG FBS.',
             _household,
+        ),
+        # --- margins ---
+        ReleaseObject(
+            'n_margin',
+            'Margin emissions, total',
+            INDICATOR,
+            C,
+            KG_PER_USD,
+            PRODUCER,
+            'n_margin = n A_margin',
+            BOTH,
+            'Emissions, in the US and abroad, of the trade and transport margins '
+            'on each dollar of a commodity bought at producer price. n + n_margin '
+            'gives emissions per producer dollar including the margins.',
+            _n_margin,
         ),
         # --- import shares ---
         ReleaseObject(
             'import_shares',
             'Import shares by country',
-            'commodity x country x use',
+            'commodity x country',
             '',
-            'USD; share',
+            'share',
             PORT,
-            'ImportValue; CountryShare',
+            'CountryShare = imports of the commodity from the country / US '
+            'imports of the commodity',
             CEDA,
-            'Where US imports of each commodity come from, for industry use, final '
-            'use and in total: value and share of the commodity\'s imports for that '
-            'use. ceda US_import_shares.',
+            'Where US imports of each commodity come from: each country\'s share '
+            'of the commodity\'s imports, industry and final use together. Shares '
+            'sum to 1 for each commodity. ceda US_import_shares (Use = total), '
+            'with country names.',
             _import_shares,
         ),
     ]
+    return sorted(objects, key=lambda obj: obj.name.lower())

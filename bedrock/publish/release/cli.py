@@ -6,7 +6,8 @@
 
 ``--import_emission_factors_version`` turns ``use_import_emission_factors`` on
 for this run, for configs that don't yet pin a ceda build. The year is the
-config's ``model_base_year``. GCS upload is not part of this command.
+config's ``model_base_year``. The Cover's version, date, authors, description and DOI
+are the dataset's, set in ``writer.py``. GCS upload is not part of this command.
 """
 
 # ruff: noqa: PLC0415
@@ -19,6 +20,12 @@ import time
 import click
 
 import bedrock.utils.config.common as common
+from bedrock.publish.release.writer import (
+    DATASET_AUTHORS,
+    DATASET_DESCRIPTION,
+    DATASET_DOI,
+    DATASET_VERSION,
+)
 from bedrock.utils.config.settings import GIT_HASH_LONG
 
 logger = logging.getLogger(__name__)
@@ -56,6 +63,16 @@ def _set_config(config_name: str, version: str | None) -> None:
     type=str,
     help='ceda build (sha) to use; turns use_import_emission_factors on.',
 )
+@click.option('--dataset_version', default=DATASET_VERSION, help='Cover: Version.')
+@click.option('--description', default=DATASET_DESCRIPTION, help='Cover: Description.')
+@click.option('--doi', default=DATASET_DOI, help='Cover: DOI.')
+@click.option('--authors', default=DATASET_AUTHORS, help='Cover: Authors.')
+@click.option(
+    '--template',
+    default=None,
+    type=str,
+    help='Local copy of the dataset template; skips the Drive download.',
+)
 @click.option(
     '--output_dir',
     default=None,
@@ -65,9 +82,14 @@ def _set_config(config_name: str, version: str | None) -> None:
 def publish(
     config_name: str,
     import_emission_factors_version: str | None,
+    dataset_version: str,
+    description: str,
+    doi: str,
+    authors: str,
+    template: str | None,
     output_dir: str | None,
 ) -> None:
-    from bedrock.publish.release.writer import build_release, write_release
+    from bedrock.publish.release.writer import Cover, build_release, write_release
 
     if not GIT_HASH_LONG:
         raise RuntimeError('GIT_HASH_LONG is not set')
@@ -75,8 +97,9 @@ def publish(
     _set_config(config_name, import_emission_factors_version)
     common.download_fba_on_api_error = True
     release = build_release(config_name, GIT_HASH_LONG)
+    cover = Cover(dataset_version, description, doi, authors)
     paths = write_release(
-        release, output_dir or _DEFAULT_OUTPUT_DIR, config_name=config_name
+        release, cover, output_dir or _DEFAULT_OUTPUT_DIR, template_path=template
     )
     logger.info('[TIMING] release built in %.1fs: %s', time.time() - t0, paths)
     for path in paths.values():

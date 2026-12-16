@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import typing as ta
 
+import numpy as np
 import pandas as pd
 
 from bedrock.utils.math.formulas import compute_L_matrix, compute_M_matrix
@@ -60,6 +61,43 @@ def compute_M_with_imports(
     Equation 19, ``N = C M``, is ``compute_n(M=...)``.
     """
     return compute_M_matrix(B=B + M_m @ A_m, L=compute_L_matrix(A=A_d))
+
+
+def check_M_parts(
+    *,
+    M: pd.DataFrame,
+    M_d: pd.DataFrame,
+    M_m: pd.DataFrame,
+    A_m: pd.DataFrame,
+    A_d: pd.DataFrame,
+    rtol: float = 1e-10,
+) -> float:
+    """Check ``M`` against its parts, cell by cell; raise if either check fails.
+
+    1. ``M >= M_d``: the import part only adds emissions.
+    2. ``M - M_d = M_m A_m L_d``: the parts add up.
+
+    Tolerances are ``rtol`` times the largest cell of ``M``. Returns the largest
+    gap in check 2, relative to that cell.
+    """
+    M_d = M_d.reindex(index=M.index, columns=M.columns)
+    M_mi = compute_M_mi(M_m=M_m, A_m=A_m, A_d=A_d).reindex(
+        index=M.index, columns=M.columns
+    )
+    if M_d.isna().to_numpy().any() or M_mi.isna().to_numpy().any():
+        raise ValueError('M and its parts do not cover the same gases and sectors')
+    scale = float(abs(M).to_numpy().max()) or 1.0
+    tol = rtol * scale
+    rows, cols = np.nonzero(M.to_numpy() < M_d.to_numpy() - tol)
+    if len(rows):
+        cells = [(M.index[r], M.columns[c]) for r, c in zip(rows[:5], cols[:5])]
+        raise ValueError(f'M is below M_d in {len(rows)} cells, e.g. {cells}')
+    gap = float(abs(M - M_d - M_mi).to_numpy().max())
+    if gap > tol:
+        raise ValueError(
+            f'M - M_d differs from M_m A_m L_d by up to {gap:.3g} (tolerance {tol:.3g})'
+        )
+    return gap / scale
 
 
 def compute_footprint_parts(

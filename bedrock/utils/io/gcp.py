@@ -1,4 +1,5 @@
 import functools
+import io
 import logging
 import os
 import posixpath
@@ -16,6 +17,7 @@ import pandas as pd
 import tenacity
 from google.cloud.storage.blob import Blob
 from googleapiclient.errors import HttpError
+from googleapiclient.http import MediaIoBaseDownload
 
 from bedrock.utils.io.gcp_paths import (
     GCS_EXTRACT_INPUT_DIR,
@@ -258,6 +260,33 @@ def __drive_client() -> googleapiclient.discovery.Resource:
 
 DRIVE_MIME_SPREADSHEET = 'application/vnd.google-apps.spreadsheet'
 DRIVE_MIME_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+
+
+def download_drive_file(file_id: str, pth: str) -> None:
+    """Download a Drive file to ``pth``; a native Google Sheet comes as xlsx.
+
+    Reads into memory before writing, so an open file at ``pth`` is not left
+    half-written.
+    """
+    client = __drive_client()
+    meta = (
+        client.files()
+        .get(fileId=file_id, fields='name,mimeType', supportsAllDrives=True)
+        .execute()
+    )
+    if meta['mimeType'] == DRIVE_MIME_SPREADSHEET:
+        request = client.files().export_media(fileId=file_id, mimeType=DRIVE_MIME_XLSX)
+    else:
+        request = client.files().get_media(fileId=file_id, supportsAllDrives=True)
+    buf = io.BytesIO()
+    downloader = MediaIoBaseDownload(buf, request)
+    done = False
+    while not done:
+        _, done = downloader.next_chunk()
+    os.makedirs(os.path.dirname(os.path.abspath(pth)), exist_ok=True)
+    with open(pth, 'wb') as f:
+        f.write(buf.getvalue())
+    logger.info('downloaded Drive file %s (%s) to %s', file_id, meta['name'], pth)
 
 
 def list_drive_folder(
