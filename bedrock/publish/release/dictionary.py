@@ -1,4 +1,4 @@
-"""The Dictionary sheet: what each field of the table sheets means.
+"""The Data Dictionary sheet: what each field of the table sheets means.
 
 Matrices and vectors need no entries: Contents gives what their rows and
 columns are. Tables are records with named fields, so each field is defined

@@ -101,6 +101,16 @@ def test_contents_has_every_sheet_type_and_shape() -> None:
     assert not described['q'].endswith(writer.TRANSPOSED_NOTE)
 
 
+def test_cover_description_names_the_year_and_the_commit() -> None:
+    description = writer.cover_fields(_release(), writer.Cover())['Description']
+    assert 'v1-2026 for 2024. The matrices' in description
+    assert '2017' not in description
+    assert description.endswith(
+        f'Generated from https://github.com/cornerstone-data/bedrock/tree/{"a" * 40} '
+        'using the 2026_usa_cornerstone_v1_0 model config.'
+    )
+
+
 def test_internal_contents_keep_the_source() -> None:
     contents = writer.contents_frame(_release(), GASES, internal=True)
     assert list(contents.columns) == list(writer.CONTENTS_COLUMNS)
@@ -130,7 +140,7 @@ def test_write_release(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
     book = openpyxl.load_workbook(paths['xlsx'])
-    assert book.sheetnames == ['Cover', 'Contents', 'Dictionary', *SHEETS]
+    assert book.sheetnames == ['Cover', 'Contents', 'Data Dictionary', *SHEETS]
     cover = {
         row[1].value: row[2].value
         for row in book['Cover'].iter_rows(max_col=3)

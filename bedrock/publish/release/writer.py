@@ -5,7 +5,7 @@ Two files, named ``Cornerstone_EEIO_v{major}_{minor}_US_{year}``:
 - ``.xlsx``, written into the Cornerstone dataset template (a Drive file,
   downloaded at each build), in this order:
   ``Cover`` (the template's, filled in), ``Contents`` (one row per sheet),
-  ``Dictionary`` (the fields of the table sheets), one sheet per object
+  ``Data Dictionary`` (the fields of the table sheets), one sheet per object
   in :func:`release_objects` in alphabetical order, then the reference tables
   ``commodities_meta``, ``gases`` and ``gwps``. ``gwps`` gives each flowable's
   GWP: the gas rows are kg CO2e, so there is no C matrix. Row vectors are
@@ -53,6 +53,7 @@ TEMPLATE_DRIVE_FILE_ID = '1TBAywtOxDTNbsQ5-FqQN17Fl_viwzUvU'
 #: Drive folder ``US Matrices``, where the workbooks are shared.
 RELEASE_DRIVE_FOLDER_ID = '1bo7TxJTPRSs9wcFBlR452Hr_A4EKHuDR'
 TEMPLATE_FONT = 'DM Sans'
+DICTIONARY_SHEET = 'Data Dictionary'
 
 #: The Cover's fields shared by every year of the dataset.
 DATASET_VERSION = '1.0-2026'
@@ -63,15 +64,14 @@ DATASET_AUTHORS = 'Ingwersen, W., Young, B., Vendries, J., Birney, C. and Li, M.
 DATASET_PUBLISHER = 'Cornerstone Sustainability Data Initiative'
 #: The code that built the release, at the commit it was built from.
 REPO_URL = 'https://github.com/cornerstone-data/bedrock'
+#: ``{year}`` is filled with the model year; the build adds where it came from.
 DATASET_DESCRIPTION = (
     'This dataset includes a set of matrices and supporting data for the United '
-    'States from Cornerstone EEIO model v1-2026 for each year from 2017-2024. The '
-    'matrices are single-region with domestic and import components derived from '
-    'the balanced global EEIO model in the Cornerstone schema with 405 '
-    'commodities. Single excel files for each year include matrices for that year '
-    'and supporting data. All dollar values are in current USD (same dollar year '
-    'as the model year) in producer prices, or US port value for import '
-    'matrices; greenhouse gases are the only '
+    'States from Cornerstone EEIO model v1-2026 for {year}. The matrices are '
+    'single-region with domestic and import components derived from the balanced '
+    'global EEIO model in the Cornerstone schema with 405 commodities. All dollar '
+    'values are in current USD (same dollar year as the model year) in producer '
+    'prices, or US port value for import matrices; greenhouse gases are the only '
     'environmental flows included and they are given in kg CO2e calculated using '
     'the GWPs from the IPCC AR6 report. See more details on the documentation '
     'page.'
@@ -360,7 +360,10 @@ def cover_fields(release: Release, cover: Cover) -> dict[str, ta.Any]:
     return {
         'Dataset': dataset_title(release.year),
         'Version': cover.version,
-        'Description': f'{cover.description} {generated_from(release)}',
+        'Description': (
+            f'{cover.description.format(year=release.year)} '
+            f'{generated_from(release)}'
+        ),
         'Date': cover.date,
         'Authors': cover.authors,
         'DOI': cover.doi,
@@ -536,7 +539,7 @@ def _write_workbook(
             writer, sheet_name='Contents', index=False, freeze_panes=(1, 1)
         )
         dictionary.to_excel(
-            writer, sheet_name='Dictionary', index=False, freeze_panes=(1, 1)
+            writer, sheet_name=DICTIONARY_SHEET, index=False, freeze_panes=(1, 1)
         )
         for obj in release.objects:
             value = release.values[obj.name]
@@ -567,7 +570,7 @@ def _write_workbook(
         _style_text_sheet(
             writer.sheets['Contents'], [widths[str(c)] for c in contents.columns]
         )
-        _style_text_sheet(writer.sheets['Dictionary'], [24, 24, 90])
+        _style_text_sheet(writer.sheets[DICTIONARY_SHEET], [24, 24, 90])
     _ignore_number_stored_as_text(path, skip=('Cover',))
 
 
