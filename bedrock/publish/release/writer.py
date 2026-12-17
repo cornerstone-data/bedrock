@@ -11,8 +11,9 @@ A workbook per year, and one metadata json for every year:
   GWP: the gas rows are kg CO2e, so there is no C matrix. Row vectors are
   written as a column, transposed for readability; commodity codes are text.
 - ``Cornerstone_EEIO_v{major}_{minor}_US_metadata.json``: the dataset's cover,
-  contents, dictionary and reference tables once, and under ``years`` each
-  year's file, title, description and the build it came from. Each year's
+  contents (without shapes), dictionary and reference tables once, and under
+  ``years`` each year's file, title, description, sheet shapes and the build
+  it came from. Each year's
   build adds or replaces its own entry and keeps the others.
 
 The published files name no internal tool. ``internal=True`` adds a Source
@@ -618,7 +619,8 @@ def write_release(
             'Dataset': DATASET_NAME,
             **{k: v for k, v in fields.items() if k not in ('Dataset', 'Description')},
         },
-        'contents': contents.to_dict(orient='records'),
+        # Shape is by year: import_shares has a different number of rows each year.
+        'contents': contents.drop(columns='Shape').to_dict(orient='records'),
         'dictionary': dictionary.to_dict(orient='records'),
         'dimensions': {
             name: frame.to_dict(orient='records') for name, frame in dimensions.items()
@@ -628,6 +630,7 @@ def write_release(
         'file': os.path.basename(paths['xlsx']),
         'Dataset': fields['Dataset'],
         'Description': fields['Description'],
+        'shapes': dict(zip(contents['Sheet'], contents['Shape'])),
         'build': release.build,
     }
     write_metadata(paths['json'], shared, release.year, year)
