@@ -442,7 +442,7 @@ def derive_household_direct_emissions_usa() -> pd.Series[float]:
 
 
 @functools.cache
-def derive_consumption_based_emissions_usa() -> pd.Series[float]:
+def derive_consumption_based_emissions_usa(year: int, version: str) -> pd.Series[float]:
     """US consumption-based emissions by gas, kg CO2e (equation 10, #1367).
 
     ceda's checked footprint plus households' direct emissions. Not yet
@@ -453,5 +453,6 @@ def derive_consumption_based_emissions_usa() -> pd.Series[float]:
     )
 
     return compute_consumption_footprint(
-        derive_footprint_parts_usa(), derive_household_direct_emissions_usa()
+        derive_footprint_parts_usa(year, version),
+        derive_household_direct_emissions_usa(),
     )
