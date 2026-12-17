@@ -27,7 +27,7 @@ COMMODITY = ta.Literal[
     '21311A',  # Other support activities for mining
     '221100',  # Electricity
     '221200',  # Natural gas
-    '221300',  # Drinking water and wastewater treatment
+    '221300',  # Water, wastewater treatment, and heat
     '233210',  # Health care buildings
     '233262',  # Schools and vocational buildings
     '230301',  # Nonresidential building repair and maintenance
@@ -111,7 +111,7 @@ COMMODITY = ta.Literal[
     '333991',  # Power tools
     '333993',  # Packaging machinery
     '333994',  # Industrial process furnaces and ovens
-    '33399A',  # Welding and Soldering Equipment, Scales and Balances, and other general purpose machinery
+    '33399A',  # Welding and soldering equipment, scales and balances, and other general purpose machinery
     '33399B',  # Hydraulic pumps, motors, cylinders and actuators
     '334111',  # Computers
     '334112',  # Computer storage device readers
@@ -121,8 +121,8 @@ COMMODITY = ta.Literal[
     '334290',  # Communications equipment
     '334413',  # Semiconductors
     '334418',  # Printed circuit and electronic assembly
-    '33441A',  # Electronic capacitors, resistors, coils, transformers, connectors and other components (except  semiconductors and printed circuit assemblies)
-    '334510',  # Electromedical appartuses
+    '33441A',  # Electronic capacitors, resistors, coils, transformers, connectors and other components (except semiconductors and printed circuit assemblies)
+    '334510',  # Electromedical apparatuses
     '334511',  # Navigation instruments
     '334512',  # Automatic controls for HVAC and refrigeration equipment
     '334513',  # Industrial process variable instruments
@@ -176,7 +176,7 @@ COMMODITY = ta.Literal[
     '337121',  # Home furniture - upholstered
     '337122',  # Home furniture - wood, nonupholstered
     '337127',  # Institutional furniture
-    '33712N',  # Home furniture - Cabinets and non-wood, nonupholstered
+    '33712N',  # Home furniture - cabinets and non-wood, nonupholstered
     '337215',  # Shelving and lockers
     '33721A',  # Office furniture and custom architectural woodwork and millwork
     '337900',  # Mattresses, blinds and shades
@@ -243,7 +243,7 @@ COMMODITY = ta.Literal[
     '324122',  # Asphalt shingles
     '324190',  # Other petroleum and coal products
     '325110',  # Petrochemicals
-    '325120',  # Compressed Gases
+    '325120',  # Compressed gases
     '325130',  # Synthetic dyes and pigments
     '325180',  # Other basic inorganic chemicals
     '325190',  # Other basic organic chemicals
@@ -260,7 +260,7 @@ COMMODITY = ta.Literal[
     '325610',  # Soap and cleaning compounds
     '325620',  # Toiletries
     '325910',  # Ink and ink cartridges
-    '3259A0',  # Chemicals (except basic chemicals, agrichemicals, polymers, paints, pharmaceuticals,soaps, cleaning compounds)
+    '3259A0',  # Chemicals (except basic chemicals, agrichemicals, polymers, paints, pharmaceuticals, soaps, cleaning compounds)
     '326110',  # Plastic bags, films, and sheets
     '326120',  # Plastic pipe, fittings, and sausage casings
     '326130',  # Laminated plastic plates and shapes
@@ -389,7 +389,7 @@ COMMODITY = ta.Literal[
     '722211',  # Limited-service restaurants
     '722A00',  # All other food and drinking places
     '811100',  # Vehicle repair
-    '811200',  # Electronic  equipment repair and maintenance
+    '811200',  # Electronic equipment repair and maintenance
     '811300',  # Commercial machinery repair
     '811400',  # Household goods repair
     '812100',  # Salons and barber shops
@@ -437,7 +437,7 @@ COMMODITY_DESC: ta.Dict[COMMODITY, str] = {
     '21311A': 'Other support activities for mining',
     '221100': 'Electricity',
     '221200': 'Natural gas',
-    '221300': 'Drinking water and wastewater treatment',
+    '221300': 'Water, wastewater treatment, and heat',
     '233210': 'Health care buildings',
     '233262': 'Schools and vocational buildings',
     '230301': 'Nonresidential building repair and maintenance',
@@ -521,7 +521,7 @@ COMMODITY_DESC: ta.Dict[COMMODITY, str] = {
     '333991': 'Power tools',
     '333993': 'Packaging machinery',
     '333994': 'Industrial process furnaces and ovens',
-    '33399A': 'Welding and Soldering Equipment, Scales and Balances, and other general purpose machinery',
+    '33399A': 'Welding and soldering equipment, scales and balances, and other general purpose machinery',
     '33399B': 'Hydraulic pumps, motors, cylinders and actuators',
     '334111': 'Computers',
     '334112': 'Computer storage device readers',
@@ -531,8 +531,8 @@ COMMODITY_DESC: ta.Dict[COMMODITY, str] = {
     '334290': 'Communications equipment',
     '334413': 'Semiconductors',
     '334418': 'Printed circuit and electronic assembly',
-    '33441A': 'Electronic capacitors, resistors, coils, transformers, connectors and other components (except  semiconductors and printed circuit assemblies)',
-    '334510': 'Electromedical appartuses',
+    '33441A': 'Electronic capacitors, resistors, coils, transformers, connectors and other components (except semiconductors and printed circuit assemblies)',
+    '334510': 'Electromedical apparatuses',
     '334511': 'Navigation instruments',
     '334512': 'Automatic controls for HVAC and refrigeration equipment',
     '334513': 'Industrial process variable instruments',
@@ -586,7 +586,7 @@ COMMODITY_DESC: ta.Dict[COMMODITY, str] = {
     '337121': 'Home furniture - upholstered',
     '337122': 'Home furniture - wood, nonupholstered',
     '337127': 'Institutional furniture',
-    '33712N': 'Home furniture - Cabinets and non-wood, nonupholstered',
+    '33712N': 'Home furniture - cabinets and non-wood, nonupholstered',
     '337215': 'Shelving and lockers',
     '33721A': 'Office furniture and custom architectural woodwork and millwork',
     '337900': 'Mattresses, blinds and shades',
@@ -653,7 +653,7 @@ COMMODITY_DESC: ta.Dict[COMMODITY, str] = {
     '324122': 'Asphalt shingles',
     '324190': 'Other petroleum and coal products',
     '325110': 'Petrochemicals',
-    '325120': 'Compressed Gases',
+    '325120': 'Compressed gases',
     '325130': 'Synthetic dyes and pigments',
     '325180': 'Other basic inorganic chemicals',
     '325190': 'Other basic organic chemicals',
@@ -670,7 +670,7 @@ COMMODITY_DESC: ta.Dict[COMMODITY, str] = {
     '325610': 'Soap and cleaning compounds',
     '325620': 'Toiletries',
     '325910': 'Ink and ink cartridges',
-    '3259A0': 'Chemicals (except basic chemicals, agrichemicals, polymers, paints, pharmaceuticals,soaps, cleaning compounds)',
+    '3259A0': 'Chemicals (except basic chemicals, agrichemicals, polymers, paints, pharmaceuticals, soaps, cleaning compounds)',
     '326110': 'Plastic bags, films, and sheets',
     '326120': 'Plastic pipe, fittings, and sausage casings',
     '326130': 'Laminated plastic plates and shapes',
@@ -799,7 +799,7 @@ COMMODITY_DESC: ta.Dict[COMMODITY, str] = {
     '722211': 'Limited-service restaurants',
     '722A00': 'All other food and drinking places',
     '811100': 'Vehicle repair',
-    '811200': 'Electronic  equipment repair and maintenance',
+    '811200': 'Electronic equipment repair and maintenance',
     '811300': 'Commercial machinery repair',
     '811400': 'Household goods repair',
     '812100': 'Salons and barber shops',
