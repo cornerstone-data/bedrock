@@ -616,11 +616,16 @@ def test_missing_file_raises(local_files: Path, missing: str) -> None:
     for path in local_files.iterdir():
         if missing in path.name:
             path.unlink()
-    with pytest.raises(FileNotFoundError, match='import_emission_factors_version'):
+    with pytest.raises(FileNotFoundError, match='ceda version'):
         load_import_emission_factor_files(YEAR, 'abc1234')
 
 
-def test_flag_needs_a_version() -> None:
-    with pytest.raises(ValueError, match='import_emission_factors_version'):
-        USAConfig(use_import_emission_factors=True)
-    assert not USAConfig().use_import_emission_factors
+def test_ceda_files_need_the_config_year(monkeypatch: pytest.MonkeyPatch) -> None:
+    from bedrock.transform.eeio import derived  # noqa: PLC0415
+
+    config = USAConfig(model_base_year=2023)
+    monkeypatch.setattr(
+        'bedrock.utils.config.usa_config.get_usa_config', lambda: config
+    )
+    with pytest.raises(ValueError, match=f'model_base_year {YEAR}'):
+        derived._ceda_us_files(YEAR, 'abc1234')
