@@ -176,7 +176,7 @@ def _local_file(year: int, name: str) -> str:
     if not os.path.exists(path):
         raise FileNotFoundError(
             f'{GCS_CORNERSTONE}/{sub_bucket}/{name} could not be downloaded. '
-            'Check import_emission_factors_version and GCS access.'
+            'Check the ceda version (git sha) and GCS access.'
         )
     return path
 
