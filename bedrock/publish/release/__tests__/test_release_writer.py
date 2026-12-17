@@ -221,6 +221,15 @@ def test_write_release(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert meta['years']['2024']['Dataset'] == 'US Matrices 2024'
     assert meta['years']['2024']['Description'] == cover['Description']
     assert meta['years']['2024']['build']['us_model_git_sha'] == 'a' * 40
+    assert 'Shape' not in meta['contents'][0]
+    assert set(meta['years']['2024']['shapes']) == {
+        o['Sheet'] for o in meta['contents']
+    }
+    assert (
+        meta['dimensions']['commodities_meta']
+        if 'commodities_meta' in meta['dimensions']
+        else True
+    )
     assert [o['Sheet'] for o in meta['contents']] == SHEETS
     assert meta['dimensions']['gases'][0] == {
         'Gas': 'CH4', 'Name': 'Methane', 'Unit': 'kg CO2e'
