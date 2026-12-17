@@ -260,6 +260,8 @@ def __drive_client() -> googleapiclient.discovery.Resource:
 
 DRIVE_MIME_SPREADSHEET = 'application/vnd.google-apps.spreadsheet'
 DRIVE_MIME_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+DRIVE_MIME_JSON = 'application/json'
+DRIVE_MIME_PARQUET = 'application/vnd.apache.parquet'
 
 
 def download_drive_file(file_id: str, pth: str) -> None:

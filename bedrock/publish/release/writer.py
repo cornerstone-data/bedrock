@@ -1,6 +1,6 @@
 """Write one year of the US model release: a workbook and its metadata.
 
-A workbook per year, and one metadata json for every year:
+A workbook per year, and one metadata json and one parquet for every year:
 
 - ``Cornerstone_EEIO_v{major}_{minor}_US_{year}.xlsx``, written into the Cornerstone dataset template (a Drive file,
   downloaded at each build), in this order:
@@ -15,11 +15,15 @@ A workbook per year, and one metadata json for every year:
   ``years`` each year's file, title, description, sheet shapes and the build
   it came from. Each year's
   build adds or replaces its own entry and keeps the others.
+- ``Cornerstone_EEIO_v{major}_{minor}_US.parquet``: every matrix and vector of
+  every year, one row per cell (see :mod:`bedrock.publish.release.parquet`).
+  Data only: its metadata is the json. Each year's build replaces its own rows.
+
+All three go in one folder locally, and in the US Matrices Drive folder with
+``upload_to_drive``.
 
 The published files name no internal tool. ``internal=True`` adds a Source
 column to Contents (which model computes each table), for internal testing.
-
-A parquet form of the objects, for fast loading in code, comes later.
 
 The release is the model with imports at their foreign emissions, from the ceda
 build named by year and version, checked against ceda before anything is written.
@@ -45,6 +49,7 @@ from bedrock.publish.release.objects import (
     ReleaseObject,
     release_objects,
 )
+from bedrock.publish.release.parquet import PARQUET_FIELDS, write_matrices
 from bedrock.utils.emissions.ghg import GAS_NAMES
 
 if ta.TYPE_CHECKING:
@@ -153,6 +158,11 @@ def _name_stem(version: str) -> str:
 def release_name(year: int, version: str) -> str:
     """``Cornerstone_EEIO_v1_0_US_2024`` for version ``1.0-2026``."""
     return f'{_name_stem(version)}_{year}'
+
+
+def parquet_name(version: str) -> str:
+    """``Cornerstone_EEIO_v1_0_US.parquet``: every year's matrices and vectors."""
+    return f'{_name_stem(version)}.parquet'
 
 
 def metadata_name(version: str) -> str:
@@ -517,11 +527,93 @@ def download_template(dest_dir: str) -> str:
     return path
 
 
-def upload_workbook(xlsx_path: str) -> str:
-    """Put the workbook in the US Matrices Drive folder; returns its Drive id."""
-    from bedrock.utils.io.gcp import DRIVE_MIME_XLSX, upload_drive_file
+#: The files every year's build merges into, by their key in the paths.
+SHARED_FILES = ('json', 'parquet')
 
-    return upload_drive_file(xlsx_path, RELEASE_DRIVE_FOLDER_ID, DRIVE_MIME_XLSX)
+
+def release_paths(year: int, version: str, out_dir: str) -> dict[str, str]:
+    """Where one year's workbook and the dataset's json and parquet are written."""
+    return {
+        'xlsx': os.path.join(out_dir, f'{release_name(year, version)}.xlsx'),
+        'json': os.path.join(out_dir, metadata_name(version)),
+        'parquet': os.path.join(out_dir, parquet_name(version)),
+    }
+
+
+def _drive_release_files() -> dict[str, str]:
+    """The files in the US Matrices Drive folder: id by name."""
+    from bedrock.utils.io.gcp import list_drive_folder
+
+    return {f['name']: f['id'] for f in list_drive_folder(RELEASE_DRIVE_FOLDER_ID)}
+
+
+def pull_shared_files(paths: dict[str, str]) -> list[str]:
+    """Replace the local json and parquet with Drive's, where Drive has them.
+
+    Run before a build that will upload, so the year is merged into every year
+    already published, not into whatever the local folder holds.
+    """
+    from bedrock.utils.io.gcp import download_drive_file
+
+    on_drive = _drive_release_files()
+    pulled = []
+    for key in SHARED_FILES:
+        name = os.path.basename(paths[key])
+        if name in on_drive:
+            download_drive_file(on_drive[name], paths[key])
+            pulled.append(name)
+    return pulled
+
+
+def _years(json_path: str) -> set[str]:
+    with open(json_path, encoding='utf-8') as f:
+        return set(json.load(f).get('years', {}))
+
+
+def check_keeps_drive_years(paths: dict[str, str]) -> None:
+    """Raise if uploading would drop a year the Drive json already has."""
+    from bedrock.utils.io.gcp import download_drive_file
+
+    name = os.path.basename(paths['json'])
+    on_drive = _drive_release_files()
+    if name not in on_drive:
+        return
+    with tempfile.TemporaryDirectory() as tmp:
+        drive_json = os.path.join(tmp, name)
+        download_drive_file(on_drive[name], drive_json)
+        missing = sorted(_years(drive_json) - _years(paths['json']))
+    if missing:
+        raise ValueError(
+            f'Drive has years {missing} that the local {name} lacks: uploading '
+            'would drop them. Build with --upload_to_drive, which merges into '
+            "Drive's files first."
+        )
+
+
+def upload_release(paths: dict[str, str]) -> dict[str, str]:
+    """Put the release files in the US Matrices Drive folder; returns their ids.
+
+    A file already there under the same name gets a new version, so its link
+    stays the same. Raises before uploading anything if the json would drop a
+    year Drive already has.
+    """
+    from bedrock.utils.io.gcp import (
+        DRIVE_MIME_JSON,
+        DRIVE_MIME_PARQUET,
+        DRIVE_MIME_XLSX,
+        upload_drive_file,
+    )
+
+    mime_types = {
+        'xlsx': DRIVE_MIME_XLSX,
+        'json': DRIVE_MIME_JSON,
+        'parquet': DRIVE_MIME_PARQUET,
+    }
+    check_keeps_drive_years(paths)
+    return {
+        key: upload_drive_file(path, RELEASE_DRIVE_FOLDER_ID, mime_types[key])
+        for key, path in paths.items()
+    }
 
 
 def _write_workbook(
@@ -588,17 +680,15 @@ def write_release(
     template_path: str | None = None,
     internal: bool = False,
 ) -> dict[str, str]:
-    """Write the workbook and the metadata JSON; returns their paths.
+    """Write the workbook, and this year into the metadata json and parquet.
+
+    Returns the three paths.
 
     ``template_path`` is a local copy of the dataset template; without it the
     template is downloaded from Drive. ``internal`` adds the Source column.
     """
     os.makedirs(out_dir, exist_ok=True)
-    name = release_name(release.year, cover.version)
-    paths = {
-        'xlsx': os.path.join(out_dir, f'{name}.xlsx'),
-        'json': os.path.join(out_dir, metadata_name(cover.version)),
-    }
+    paths = release_paths(release.year, cover.version, out_dir)
     dimensions = _dimensions()
     contents = contents_frame(release, dimensions, internal=internal)
     dictionary = dictionary_frame()
@@ -620,6 +710,7 @@ def write_release(
         'dimensions': {
             name: frame.to_dict(orient='records') for name, frame in dimensions.items()
         },
+        'parquet_fields': PARQUET_FIELDS,
     }
     year = {
         'file': os.path.basename(paths['xlsx']),
@@ -630,14 +721,17 @@ def write_release(
         'build': release.build,
     }
     write_metadata(paths['json'], shared, release.year, year)
+    write_matrices(paths['parquet'], release.year, release.values)
     logger.info('release: wrote %s', paths)
     return paths
 
 
 def write_metadata(
     path: str, shared: dict[str, ta.Any], year: int, entry: dict[str, ta.Any]
-) -> None:
+) -> dict[str, ta.Any]:
     """Add or replace one year in the dataset's metadata json, keeping the others.
+
+    Returns the json as written.
 
     The shared parts are the latest build's; a change from what the file held
     is logged, since the other years' workbooks were written with the old ones.
@@ -660,3 +754,4 @@ def write_metadata(
     meta = {**new, 'years': {y: years[y] for y in sorted(years)}}
     with open(path, 'w', encoding='utf-8') as f:
         json.dump(meta, f, indent=2, default=str)
+    return meta

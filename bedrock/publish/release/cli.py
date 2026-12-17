@@ -49,7 +49,8 @@ def _set_config(config_name: str, year: int) -> None:
 
 
 @click.command(
-    help='Build one year of the US model release: its xlsx, and its entry in the metadata json.'
+    help='Build one year of the US model release: its xlsx, and its entries in the '
+    'metadata json and parquet.'
 )
 @click.option('--year', required=True, type=int, help='Model year.')
 @click.option(
@@ -83,7 +84,8 @@ def _set_config(config_name: str, year: int) -> None:
 @click.option(
     '--upload_to_drive',
     is_flag=True,
-    help='Also put the workbook in the US Matrices Drive folder.',
+    help='Also put the workbook, metadata json and parquet in the US Matrices '
+    'Drive folder.',
 )
 @click.option(
     '--output_dir',
@@ -107,9 +109,17 @@ def publish(
     from bedrock.publish.release.writer import (
         Cover,
         build_release,
-        upload_workbook,
+        pull_shared_files,
+        release_paths,
+        upload_release,
         write_release,
     )
+
+    if internal and upload_to_drive:
+        raise click.UsageError(
+            '--internal adds the internal Source column; it is for local testing '
+            'and cannot be uploaded to Drive.'
+        )
 
     if not GIT_HASH_LONG:
         raise RuntimeError('GIT_HASH_LONG is not set')
@@ -119,16 +129,23 @@ def publish(
     common.download_fba_on_api_error = True
     release = build_release(config_name, GIT_HASH_LONG, ceda_version)
     cover = Cover(dataset_version, description, doi, authors)
+    out_dir = output_dir or _DEFAULT_OUTPUT_DIR
+    if upload_to_drive:
+        # Merge this year into every year already on Drive.
+        planned = release_paths(year, dataset_version, out_dir)
+        os.makedirs(out_dir, exist_ok=True)
+        for name in pull_shared_files(planned):
+            click.echo(f'merging into Drive\'s {name}')
     paths = write_release(
         release,
         cover,
-        output_dir or _DEFAULT_OUTPUT_DIR,
+        out_dir,
         template_path=template,
         internal=internal,
     )
     if upload_to_drive:
-        drive_id = upload_workbook(paths['xlsx'])
-        click.echo(f'https://drive.google.com/file/d/{drive_id}')
+        for drive_id in upload_release(paths).values():
+            click.echo(f'https://drive.google.com/file/d/{drive_id}')
     logger.info('[TIMING] release built in %.1fs: %s', time.time() - t0, paths)
     for path in paths.values():
         click.echo(path)
