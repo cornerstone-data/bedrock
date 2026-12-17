@@ -18,7 +18,11 @@ from bedrock.publish.release import objects as release_objects_module
 from bedrock.publish.release import writer
 from bedrock.publish.release.countries import country_name
 from bedrock.publish.release.dictionary import dictionary_frame
-from bedrock.publish.release.objects import ReleaseObject, release_objects
+from bedrock.publish.release.objects import (
+    CedaBuild,
+    ReleaseObject,
+    release_objects,
+)
 from bedrock.transform.eeio import derived as eeio_derived
 from bedrock.utils.config import usa_config as uc
 
@@ -41,9 +45,21 @@ SHARES = pd.DataFrame(
 )
 
 
+CEDA = CedaBuild(2024, 'c' * 40)
+
+
 def _object(name: str, value: pd.DataFrame | pd.Series) -> ReleaseObject:
     return ReleaseObject(
-        name, name.upper(), 'gas', 'commodity', 'u', 'v', 'f', 's', 'd', lambda: value
+        name,
+        name.upper(),
+        'gas',
+        'commodity',
+        'u',
+        'v',
+        'f',
+        's',
+        'd',
+        lambda _b: value,
     )
 
 
@@ -61,7 +77,7 @@ def _release() -> writer.Release:
         2024,
         {'us_model_git_sha': 'a' * 40, 'config_name': '2026_usa_cornerstone_v1_0'},
         objects,
-        {obj.name: obj.getter() for obj in objects},
+        {obj.name: obj.getter(CEDA) for obj in objects},
     )
 
 
@@ -226,12 +242,22 @@ def test_indicator_row_is_total_ghgs() -> None:
     assert release_objects_module._sum_gases(M).index.tolist() == ['Total GHGs']
 
 
-def test_release_needs_import_emission_factors(
+def test_release_reads_the_named_ceda_build(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(uc, 'get_usa_config', lambda: uc.USAConfig())
-    with pytest.raises(ValueError, match='use_import_emission_factors'):
-        writer.build_release('cfg', 'a' * 40)
+    calls: list[tuple[int, str]] = []
+
+    def footprint(year: int, version: str) -> None:
+        calls.append((year, version))
+        raise RuntimeError('stop')
+
+    monkeypatch.setattr(
+        uc, 'get_usa_config', lambda: uc.USAConfig(model_base_year=2017)
+    )
+    monkeypatch.setattr(eeio_derived, 'derive_consumption_footprint_usa', footprint)
+    with pytest.raises(RuntimeError, match='stop'):
+        writer.build_release('cfg', 'a' * 40, 'c' * 40)
+    assert calls == [(2017, 'c' * 40)]
 
 
 def test_object_names_are_unique_and_described() -> None:
@@ -260,9 +286,9 @@ def test_import_shares_are_sector_country_share(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        eeio_derived, 'derive_ceda_import_shares_usa', lambda: SHARES.copy()
+        eeio_derived, 'derive_ceda_import_shares_usa', lambda *_: SHARES.copy()
     )
-    shares = release_objects_module._import_shares()
+    shares = release_objects_module._import_shares(CEDA)
     assert list(shares.columns) == ['Sector', 'Country', 'CountryShare']
     assert shares['Country'].tolist() == ['Canada', 'Mexico']  # total use only
     assert shares['CountryShare'].tolist() == [0.6, 0.4]
@@ -278,17 +304,17 @@ def test_q_and_E_come_from_ceda_matrices(monkeypatch: pytest.MonkeyPatch) -> Non
     Adom = pd.DataFrame([[0.1, 0.2], [0.0, 0.3]], index=SECTORS, columns=SECTORS)
     q = pd.Series([10.0, 20.0], index=SECTORS)
     y_nab = q - Adom @ q
-    monkeypatch.setattr(release_objects_module, '_Adom', lambda: Adom)
+    monkeypatch.setattr(release_objects_module, '_Adom', lambda _b: Adom)
     monkeypatch.setattr(
         release_objects_module,
         '_final_demand',
-        lambda: type('Y', (), {'y_nab': y_nab})(),
+        lambda _b: type('Y', (), {'y_nab': y_nab})(),
     )
-    monkeypatch.setattr(release_objects_module, '_B', lambda: M)
+    monkeypatch.setattr(release_objects_module, '_B', lambda _b: M)
     pd.testing.assert_series_equal(
-        release_objects_module._q(), q.rename('q'), check_names=False
+        release_objects_module._q(CEDA), q.rename('q'), check_names=False
     )
-    E = release_objects_module._E()
+    E = release_objects_module._E(CEDA)
     assert list(E.loc['CO2']) == pytest.approx([30.0, 80.0])
 
 

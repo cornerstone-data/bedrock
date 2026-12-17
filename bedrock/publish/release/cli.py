@@ -1,12 +1,11 @@
 """Build one year of the US model release locally.
 
-    uv run python -m bedrock.publish.release.cli \
-        --config_name 2026_usa_cornerstone_v1_0 \
-        --import_emission_factors_version <ceda sha>
+    uv run python -m bedrock.publish.release.cli --year 2024 --ceda_version <sha>
 
-``--import_emission_factors_version`` turns ``use_import_emission_factors`` on
-for this run, for configs that don't yet pin a ceda build. The year is the
-config's ``model_base_year``. The Cover's version, date, authors, description and DOI
+``--ceda_version`` is the ceda git sha in the names of its US files on GCS for
+that year. The model config defaults to ``2026_usa_cornerstone_v1_0_{year}``;
+``--config_name`` picks another, whose ``model_base_year`` must be ``--year``.
+The Cover's version, date, authors, description and DOI
 are the dataset's, set in ``writer.py``. GCS upload is not part of this command.
 """
 
@@ -35,33 +34,33 @@ _DEFAULT_OUTPUT_DIR = os.path.join(
 )
 
 
-def _set_config(config_name: str, version: str | None) -> None:
+#: The model config for each release year, unless --config_name is given.
+CONFIG_FOR_YEAR = '2026_usa_cornerstone_v1_0_{year}'
+
+
+def _set_config(config_name: str, year: int) -> None:
     from bedrock.utils.config import usa_config as uc
 
-    if version is None:
-        uc.set_global_usa_config(config_name)
-        return
-    # The global config can be set once: load, turn the flag on, then set it.
-    base = uc._load_usa_config_from_file_name(
-        config_name if config_name.endswith('.yaml') else f'{config_name}.yaml'
-    )
-    cfg = uc.USAConfig.model_validate(
-        {
-            **base.model_dump(),
-            'use_import_emission_factors': True,
-            'import_emission_factors_version': version,
-        }
-    )
-    uc.set_global_usa_config_object(cfg, source_label=f'{config_name}+ceda {version}')
+    uc.set_global_usa_config(config_name)
+    if uc.get_usa_config().model_base_year != year:
+        raise click.BadParameter(
+            f'{config_name} is for {uc.get_usa_config().model_base_year}, not {year}'
+        )
 
 
 @click.command(help='Build one year of the US model release: xlsx and metadata json.')
-@click.option('--config_name', required=True, type=str)
+@click.option('--year', required=True, type=int, help='Model year.')
 @click.option(
-    '--import_emission_factors_version',
+    '--ceda_version',
+    required=True,
+    type=str,
+    help='ceda git sha in the names of its US files on GCS for the year.',
+)
+@click.option(
+    '--config_name',
     default=None,
     type=str,
-    help='ceda build (sha) to use; turns use_import_emission_factors on.',
+    help=f'Model config; defaults to {CONFIG_FOR_YEAR}.',
 )
 @click.option('--dataset_version', default=DATASET_VERSION, help='Cover: Version.')
 @click.option('--description', default=DATASET_DESCRIPTION, help='Cover: Description.')
@@ -91,8 +90,9 @@ def _set_config(config_name: str, version: str | None) -> None:
     help='Defaults to bedrock/publish/output/release/.',
 )
 def publish(
-    config_name: str,
-    import_emission_factors_version: str | None,
+    year: int,
+    ceda_version: str,
+    config_name: str | None,
     dataset_version: str,
     description: str,
     doi: str,
@@ -112,9 +112,10 @@ def publish(
     if not GIT_HASH_LONG:
         raise RuntimeError('GIT_HASH_LONG is not set')
     t0 = time.time()
-    _set_config(config_name, import_emission_factors_version)
+    config_name = config_name or CONFIG_FOR_YEAR.format(year=year)
+    _set_config(config_name, year)
     common.download_fba_on_api_error = True
-    release = build_release(config_name, GIT_HASH_LONG)
+    release = build_release(config_name, GIT_HASH_LONG, ceda_version)
     cover = Cover(dataset_version, description, doi, authors)
     paths = write_release(
         release,

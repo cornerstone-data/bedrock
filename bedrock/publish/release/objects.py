@@ -1,7 +1,7 @@
 """What the US model release contains: each object, how it is built, and its metadata.
 
 One release per year. The objects are the US model with imports at their foreign
-emissions (``use_import_emission_factors`` on): ceda's US requirements, direct
+emissions, from one ceda build (:class:`CedaBuild`): ceda's US requirements, direct
 emissions and final demand, bedrock's emissions per dollar built from them
 (``transform/eeio/footprint.py``), bedrock's output and household emissions, and
 ceda's import shares. Names are bedrock's own. Every matrix and vector is
@@ -52,6 +52,13 @@ CEDA = 'ceda'
 BOTH = 'bedrock, from ceda inputs'
 
 
+class CedaBuild(ta.NamedTuple):
+    """The ceda build a release reads: model year and git sha in the file names."""
+
+    year: int
+    version: str
+
+
 class ReleaseObject(ta.NamedTuple):
     """One object in the release, and the fields that describe it."""
 
@@ -66,79 +73,79 @@ class ReleaseObject(ta.NamedTuple):
     formula: str
     source: str
     description: str
-    getter: Callable[[], pd.DataFrame | pd.Series]
+    getter: Callable[[CedaBuild], pd.DataFrame | pd.Series]
 
 
-def _ceda_matrices() -> ta.Any:
+def _ceda_matrices(b: CedaBuild) -> ta.Any:
     from bedrock.transform.eeio.derived import derive_ceda_us_matrices_usa
 
-    return derive_ceda_us_matrices_usa()
+    return derive_ceda_us_matrices_usa(b.year, b.version)
 
 
-def _factors() -> ta.Any:
+def _factors(b: CedaBuild) -> ta.Any:
     from bedrock.transform.eeio.derived import derive_M_m_usa
 
-    return derive_M_m_usa()
+    return derive_M_m_usa(b.year, b.version)
 
 
-def _final_demand() -> ta.Any:
+def _final_demand(b: CedaBuild) -> ta.Any:
     from bedrock.transform.eeio.derived import derive_ceda_us_final_demand_usa
 
-    return derive_ceda_us_final_demand_usa()
+    return derive_ceda_us_final_demand_usa(b.year, b.version)
 
 
-def _Adom() -> pd.DataFrame:
-    return ta.cast(pd.DataFrame, _ceda_matrices().A_dom)
+def _Adom(b: CedaBuild) -> pd.DataFrame:
+    return ta.cast(pd.DataFrame, _ceda_matrices(b).A_dom)
 
 
-def _Aimp() -> pd.DataFrame:
-    return ta.cast(pd.DataFrame, _ceda_matrices().A_imp)
+def _Aimp(b: CedaBuild) -> pd.DataFrame:
+    return ta.cast(pd.DataFrame, _ceda_matrices(b).A_imp)
 
 
-def _A() -> pd.DataFrame:
-    return _Adom() + _Aimp()
+def _A(b: CedaBuild) -> pd.DataFrame:
+    return _Adom(b) + _Aimp(b)
 
 
-def _L() -> pd.DataFrame:
+def _L(b: CedaBuild) -> pd.DataFrame:
     from bedrock.utils.math.formulas import compute_L_matrix
 
-    return compute_L_matrix(A=_A())
+    return compute_L_matrix(A=_A(b))
 
 
-def _Ldom() -> pd.DataFrame:
+def _Ldom(b: CedaBuild) -> pd.DataFrame:
     from bedrock.utils.math.formulas import compute_L_matrix
 
-    return compute_L_matrix(A=_Adom())
+    return compute_L_matrix(A=_Adom(b))
 
 
-def _A_margin() -> pd.DataFrame:
+def _A_margin(_b: CedaBuild) -> pd.DataFrame:
     from bedrock.publish.model_objects import get_A_margin
 
     return get_A_margin()
 
 
-def _B() -> pd.DataFrame:
-    return ta.cast(pd.DataFrame, _ceda_matrices().B)
+def _B(b: CedaBuild) -> pd.DataFrame:
+    return ta.cast(pd.DataFrame, _ceda_matrices(b).B)
 
 
-def _Mdom() -> pd.DataFrame:
+def _Mdom(b: CedaBuild) -> pd.DataFrame:
     from bedrock.transform.eeio.footprint import compute_M_d
 
-    return compute_M_d(B=_B(), A_d=_Adom())
+    return compute_M_d(B=_B(b), A_d=_Adom(b))
 
 
-def _M() -> pd.DataFrame:
+def _M(b: CedaBuild) -> pd.DataFrame:
     from bedrock.transform.eeio.derived import derive_M_with_imports_usa
 
-    return derive_M_with_imports_usa()
+    return derive_M_with_imports_usa(b.year, b.version)
 
 
-def _Mimp() -> pd.DataFrame:
-    return ta.cast(pd.DataFrame, _factors().M_m)
+def _Mimp(b: CedaBuild) -> pd.DataFrame:
+    return ta.cast(pd.DataFrame, _factors(b).M_m)
 
 
-def _Mimp_fd() -> pd.DataFrame:
-    M_m_fd = _factors().M_m_fd
+def _Mimp_fd(b: CedaBuild) -> pd.DataFrame:
+    M_m_fd = _factors(b).M_m_fd
     if M_m_fd is None:
         raise ValueError('the release needs ceda final-use import factors')
     return ta.cast(pd.DataFrame, M_m_fd)
@@ -152,10 +159,10 @@ def _sum_gases(M: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def _n_margin() -> pd.DataFrame:
+def _n_margin(b: CedaBuild) -> pd.DataFrame:
     """``n A_margin``: emissions of the margins on each commodity bought."""
-    n = _sum_gases(_M())
-    A_margin = _A_margin().reindex(index=n.columns, columns=n.columns)
+    n = _sum_gases(_M(b))
+    A_margin = _A_margin(b).reindex(index=n.columns, columns=n.columns)
     if A_margin.isna().to_numpy().any():
         raise ValueError('A_margin does not cover the commodities of n')
     out = n @ A_margin
@@ -163,26 +170,26 @@ def _n_margin() -> pd.DataFrame:
     return out
 
 
-def _q() -> pd.Series:
+def _q(b: CedaBuild) -> pd.Series:
     """``Ldom ynab``: ceda's y_nab is ``q - Adom q``, so this gives back q."""
-    Ldom = _Ldom()
-    q = Ldom @ _final_demand().y_nab.reindex(Ldom.columns).fillna(0.0)
+    Ldom = _Ldom(b)
+    q = Ldom @ _final_demand(b).y_nab.reindex(Ldom.columns).fillna(0.0)
     q.name = 'q'
     return ta.cast(pd.Series, q)
 
 
-def _E() -> pd.DataFrame:
+def _E(b: CedaBuild) -> pd.DataFrame:
     """``B diag(q)``: emissions by gas and commodity, from ceda's B."""
-    B = _B()
-    return B * _q().reindex(B.columns).to_numpy()
+    B = _B(b)
+    return B * _q(b).reindex(B.columns).to_numpy()
 
 
-def _exports() -> pd.Series:
-    y = _final_demand()
+def _exports(b: CedaBuild) -> pd.Series:
+    y = _final_demand(b)
     return ta.cast(pd.Series, y.y_nab - y.y_c_d)
 
 
-def _household() -> pd.Series:
+def _household(_b: CedaBuild) -> pd.Series:
     from bedrock.transform.eeio.derived import derive_household_direct_emissions_usa
 
     return derive_household_direct_emissions_usa()
@@ -191,7 +198,7 @@ def _household() -> pd.Series:
 IMPORT_SHARE_COLUMNS: tuple[str, ...] = ('Sector', 'Country', 'CountryShare')
 
 
-def _import_shares() -> pd.DataFrame:
+def _import_shares(b: CedaBuild) -> pd.DataFrame:
     """Each country's share of US imports of each commodity, all uses together.
 
     ceda's ``total`` rows (industry and final use), with country names.
@@ -199,7 +206,7 @@ def _import_shares() -> pd.DataFrame:
     from bedrock.publish.release.countries import country_name
     from bedrock.transform.eeio.derived import derive_ceda_import_shares_usa
 
-    shares = derive_ceda_import_shares_usa()
+    shares = derive_ceda_import_shares_usa(b.year, b.version)
     shares = shares.loc[shares['Use'] == 'total', list(IMPORT_SHARE_COLUMNS)]
     return shares.assign(Country=shares['Country'].map(country_name)).reset_index(
         drop=True
@@ -394,7 +401,7 @@ def release_objects() -> list[ReleaseObject]:
             'd = sum of B over gases',
             BOTH,
             'B summed over gases.',
-            lambda: _sum_gases(_B()),
+            lambda b: _sum_gases(_B(b)),
         ),
         ReleaseObject(
             'ndom',
@@ -406,7 +413,7 @@ def release_objects() -> list[ReleaseObject]:
             'ndom = sum of Mdom over gases',
             BOTH,
             'Mdom summed over gases.',
-            lambda: _sum_gases(_Mdom()),
+            lambda b: _sum_gases(_Mdom(b)),
         ),
         ReleaseObject(
             'n',
@@ -418,7 +425,7 @@ def release_objects() -> list[ReleaseObject]:
             'n = sum of M over gases',
             BOTH,
             'M summed over gases.',
-            lambda: _sum_gases(_M()),
+            lambda b: _sum_gases(_M(b)),
         ),
         ReleaseObject(
             'nimp',
@@ -430,7 +437,7 @@ def release_objects() -> list[ReleaseObject]:
             'nimp = sum of Mimp over gases',
             BOTH,
             'Mimp summed over gases.',
-            lambda: _sum_gases(_Mimp()),
+            lambda b: _sum_gases(_Mimp(b)),
         ),
         ReleaseObject(
             'nimp_fd',
@@ -442,7 +449,7 @@ def release_objects() -> list[ReleaseObject]:
             'nimp_fd = sum of Mimp_fd over gases',
             BOTH,
             'Mimp_fd summed over gases.',
-            lambda: _sum_gases(_Mimp_fd()),
+            lambda b: _sum_gases(_Mimp_fd(b)),
         ),
         # --- output and final demand ---
         ReleaseObject(
@@ -468,7 +475,7 @@ def release_objects() -> list[ReleaseObject]:
             CEDA,
             'Households, investment and government buying from US producers. No '
             'exports.',
-            lambda: _final_demand().y_c_d,
+            lambda b: _final_demand(b).y_c_d,
         ),
         ReleaseObject(
             'yimp',
@@ -480,7 +487,7 @@ def release_objects() -> list[ReleaseObject]:
             'yimp',
             CEDA,
             'Households, investment and government buying imports.',
-            lambda: _final_demand().y_c_m,
+            lambda b: _final_demand(b).y_c_m,
         ),
         ReleaseObject(
             'ynab',
@@ -492,7 +499,7 @@ def release_objects() -> list[ReleaseObject]:
             'ynab = ydom + exports',
             CEDA,
             'Final consumption from US producers plus exports.',
-            lambda: _final_demand().y_nab,
+            lambda b: _final_demand(b).y_nab,
         ),
         ReleaseObject(
             'exports',

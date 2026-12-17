@@ -18,8 +18,8 @@ column to Contents (which model computes each table), for internal testing.
 
 A parquet form of the objects, for fast loading in code, comes later.
 
-Needs ``use_import_emission_factors``: the release is the model with imports at
-their foreign emissions, checked against ceda before anything is written.
+The release is the model with imports at their foreign emissions, from the ceda
+build named by year and version, checked against ceda before anything is written.
 """
 
 # ruff: noqa: PLC0415
@@ -39,6 +39,7 @@ from bedrock.publish.release.objects import (
     COMMODITY,
     GAS,
     GAS_NAMES,
+    CedaBuild,
     ReleaseObject,
     release_objects,
 )
@@ -154,16 +155,14 @@ def dataset_title(year: int) -> str:
     return f'{DATASET_NAME} {year}'
 
 
-def _build_info(config_name: str, git_sha: str) -> dict[str, ta.Any]:
+def _build_info(config_name: str, git_sha: str, ceda: CedaBuild) -> dict[str, ta.Any]:
     from bedrock.transform.eeio.derived import _ceda_us_files
-    from bedrock.utils.config.usa_config import get_usa_config
 
-    cfg = get_usa_config()
-    mrio = _ceda_us_files().metadata
+    mrio = _ceda_us_files(ceda.year, ceda.version).metadata
     return {
         'config_name': config_name,
         'us_model_git_sha': git_sha,
-        'mrio_build': cfg.import_emission_factors_version,
+        'mrio_build': ceda.version,
         'mrio_input_snapshot_key': mrio['bedrock_snapshot_key'],
         'mrio_footprint_scope': mrio['footprint_scope'],
     }
@@ -249,24 +248,24 @@ def check_release_values(values: dict[str, pd.DataFrame | pd.Series]) -> None:
     logger.info('release: M >= Mdom and M = Mdom + Mimp Aimp Ldom (gap %.1e)', gap)
 
 
-def build_release(config_name: str, git_sha: str) -> Release:
-    """Build and check every object for the configured year."""
+def build_release(config_name: str, git_sha: str, ceda_version: str) -> Release:
+    """Build and check every object for the configured year from one ceda build.
+
+    ``ceda_version`` is the ceda git sha in the names of its files on GCS.
+    """
     from bedrock.transform.eeio.derived import derive_consumption_footprint_usa
     from bedrock.utils.config.usa_config import get_usa_config
 
-    cfg = get_usa_config()
-    if not cfg.use_import_emission_factors:
-        raise ValueError('the release needs use_import_emission_factors on')
+    ceda = CedaBuild(get_usa_config().model_base_year, ceda_version)
     # Both raise unless bedrock rebuilds ceda's US M and footprint.
-    derive_consumption_footprint_usa()
+    derive_consumption_footprint_usa(*ceda)
     objects = release_objects()
-    values = {obj.name: obj.getter() for obj in objects}
+    values = {obj.name: obj.getter(ceda) for obj in objects}
     check_release_values(values)
     values = drop_commodities(values)
-    year = cfg.model_base_year
     return Release(
-        year,
-        _build_info(config_name, git_sha),
+        ceda.year,
+        _build_info(config_name, git_sha, ceda),
         objects,
         values,
     )
