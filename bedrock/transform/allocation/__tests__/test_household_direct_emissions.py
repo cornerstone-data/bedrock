@@ -46,3 +46,12 @@ def test_no_household_column_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     with pytest.raises(ValueError, match='no F01000'):
         load_household_direct_emissions()
+
+
+def test_emissions_on_another_final_demand_column_raise(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    E = E_ALL.assign(F06C00=[0.0, 2e9], F02E00=[0.0, 0.0])
+    monkeypatch.setattr(ad, '_load_E_by_gas_and_sector', lambda: E.copy())
+    with pytest.raises(ValueError, match='F06C00'):
+        load_household_direct_emissions()

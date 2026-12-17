@@ -467,6 +467,8 @@ def derive_consumption_based_emissions_usa(year: int, version: str) -> pd.Series
         compute_consumption_footprint,
     )
 
+    # Raises unless the footprint without households matches ceda's.
+    derive_consumption_footprint_usa(year, version)
     return compute_consumption_footprint(
         derive_footprint_parts_usa(year, version),
         derive_household_direct_emissions_usa(),
