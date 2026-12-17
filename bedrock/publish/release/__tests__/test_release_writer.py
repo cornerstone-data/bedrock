@@ -10,6 +10,7 @@ from pathlib import Path
 
 import openpyxl
 import pandas as pd
+import pyarrow.parquet as pq
 import pytest
 from openpyxl.drawing.image import Image
 from PIL import Image as PILImage
@@ -23,7 +24,7 @@ from bedrock.publish.release.objects import (
     ReleaseObject,
     release_objects,
 )
-from bedrock.publish.release.parquet import read_cells, read_metadata
+from bedrock.publish.release.parquet import read_cells
 from bedrock.transform.eeio import derived as eeio_derived
 from bedrock.utils.config import usa_config as uc
 
@@ -207,10 +208,7 @@ def test_write_release(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         'q',
         'import_shares',
     }
-    assert (
-        read_metadata(paths['parquet'])['years']['2024']['Dataset']
-        == 'US Matrices 2024'
-    )
+    assert pq.read_schema(paths['parquet']).metadata is None  # metadata is the json
     text = Path(paths['json']).read_text(encoding='utf-8')
     meta = json.loads(text)
     assert Path(paths['json']).name == 'Cornerstone_EEIO_v1_0_US_metadata.json'

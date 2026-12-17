@@ -16,9 +16,8 @@ A workbook per year, and one metadata json and one parquet for every year:
   it came from. Each year's
   build adds or replaces its own entry and keeps the others.
 - ``Cornerstone_EEIO_v{major}_{minor}_US.parquet``: every matrix and vector of
-  every year, one row per cell, with the metadata json in the file's metadata
-  (see :mod:`bedrock.publish.release.parquet`). Each year's build replaces its
-  own rows.
+  every year, one row per cell (see :mod:`bedrock.publish.release.parquet`).
+  Data only: its metadata is the json. Each year's build replaces its own rows.
 
 All three go in one folder locally, and in the US Matrices Drive folder with
 ``upload_to_drive``.
@@ -663,8 +662,8 @@ def write_release(
         'shapes': dict(zip(contents['Sheet'], contents['Shape'])),
         'build': release.build,
     }
-    meta = write_metadata(paths['json'], shared, release.year, year)
-    write_matrices(paths['parquet'], release.year, release.values, meta)
+    write_metadata(paths['json'], shared, release.year, year)
+    write_matrices(paths['parquet'], release.year, release.values)
     logger.info('release: wrote %s', paths)
     return paths
 

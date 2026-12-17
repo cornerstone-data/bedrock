@@ -8,14 +8,15 @@ form, for every year built so far:
 - ``row``: the row label: commodity code, gas or ``Total GHGs``.
 - ``column``: the column label: a commodity code, or a country for
   ``import_shares``; null for a column vector (``q``, ``ydom``, ``e_fd``).
-- ``value``: the value, 64-bit, in the unit the metadata gives for the matrix.
+- ``value``: the value, 64-bit, in the unit the metadata json gives for the
+  matrix.
 
 Zeros are kept, so a missing cell is never read as a zero. ``import_shares``
 is stored as a commodity x country matrix of shares, with a cell only for each
-country a commodity is imported from. The reference tables are left to the
-workbook. The
-dataset's metadata json is stored in the file's key-value metadata under
-:data:`METADATA_KEY`, so the file carries its own key.
+country a commodity is imported from.
+
+The file holds data only. Titles, units, formulas, commodity names and the
+build of each year are in the dataset's metadata json, published next to it.
 
 Each year's build replaces that year's rows and keeps the others, as the
 metadata json does.
@@ -23,7 +24,6 @@ metadata json does.
 
 from __future__ import annotations
 
-import json
 import os
 import typing as ta
 
@@ -31,8 +31,6 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-#: Key of the dataset's metadata json in the parquet file's metadata.
-METADATA_KEY = b'cornerstone_metadata'
 #: Long tables stored as a matrix: (row field, column field, value field).
 LONG_TABLES: dict[str, tuple[str, str, str]] = {
     'import_shares': ('Sector', 'Country', 'CountryShare'),
@@ -105,7 +103,6 @@ def write_matrices(
     path: str,
     year: int,
     values: ta.Mapping[str, pd.DataFrame | pd.Series],
-    metadata: dict[str, ta.Any],
 ) -> None:
     """Add or replace one year in the dataset's parquet, keeping the others."""
     new = long_frame(year, values)
@@ -117,9 +114,7 @@ def write_matrices(
     for c in ('matrix', 'row', 'column'):
         new[c] = new[c].astype('string')
     table = pa.Table.from_pandas(new, schema=SCHEMA, preserve_index=False)
-    table = table.replace_schema_metadata(
-        {METADATA_KEY: json.dumps(metadata, default=str).encode('utf-8')}
-    )
+    table = table.replace_schema_metadata(None)
     pq.write_table(table, path, compression='zstd', compression_level=9)
 
 
@@ -132,12 +127,6 @@ def read_cells(path: str, **filters: ta.Any) -> pd.DataFrame:
     for c in ('matrix', 'row', 'column'):
         out[c] = out[c].astype(object)
     return out
-
-
-def read_metadata(path: str) -> dict[str, ta.Any]:
-    """The dataset's metadata json stored in the file."""
-    meta = pq.read_schema(path).metadata or {}
-    return ta.cast(dict[str, ta.Any], json.loads(meta[METADATA_KEY]))
 
 
 def read_matrix(path: str, year: int, matrix: str) -> pd.DataFrame | pd.Series:
