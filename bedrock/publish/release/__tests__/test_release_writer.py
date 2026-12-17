@@ -117,14 +117,11 @@ def test_contents_has_every_sheet_type_and_shape() -> None:
     assert not described['q'].endswith(writer.TRANSPOSED_NOTE)
 
 
-def test_cover_description_names_the_year_and_the_commit() -> None:
+def test_cover_description_names_the_year_not_the_commit() -> None:
     description = writer.cover_fields(_release(), writer.Cover())['Description']
     assert 'v1-2026 for 2024. The matrices' in description
     assert '2017' not in description
-    assert description.endswith(
-        f'Generated from https://github.com/cornerstone-data/bedrock/tree/{"a" * 40} '
-        'using the 2026_usa_cornerstone_v1_0 model config.'
-    )
+    assert 'github' not in description and 'Generated from' not in description
 
 
 def test_internal_contents_keep_the_source() -> None:
@@ -166,10 +163,7 @@ def test_write_release(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert cover['Dataset'] == 'US Matrices 2024'
     assert cover['Version'] == '1.0-2026'
     assert cover['DOI'] == 'http://doi.org/10.0/test'
-    assert cover['Description'] == (
-        'A test dataset. Generated from https://github.com/cornerstone-data/bedrock'
-        f'/tree/{"a" * 40} using the 2026_usa_cornerstone_v1_0 model config.'
-    )
+    assert cover['Description'] == 'A test dataset.'
     assert cover['Recommended Citation'] == (
         'Doe, J. (2026). US Matrices. Version 1.0-2026. Cornerstone '
         'Sustainability Data Initiative. http://doi.org/10.0/test'
@@ -209,6 +203,9 @@ def test_write_release(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert meta['years']['2024']['Dataset'] == 'US Matrices 2024'
     assert meta['years']['2024']['Description'] == cover['Description']
     assert meta['years']['2024']['build']['us_model_git_sha'] == 'a' * 40
+    assert meta['years']['2024']['code'] == (
+        f'https://github.com/cornerstone-data/bedrock/tree/{"a" * 40}'
+    )
     assert 'Shape' not in meta['contents'][0]
     assert set(meta['years']['2024']['shapes']) == {
         o['Sheet'] for o in meta['contents']

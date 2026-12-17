@@ -27,17 +27,6 @@ INDICATOR = 'indicator'
 #: The one indicator row: every gas summed.
 TOTAL_GHGS = 'Total GHGs'
 
-#: The name of each gas row.
-GAS_NAMES: dict[str, str] = {
-    'CO2': 'Carbon dioxide',
-    'CH4': 'Methane',
-    'N2O': 'Nitrous oxide',
-    'HFCs': 'Hydrofluorocarbons',
-    'PFCs': 'Perfluorocarbons',
-    'SF6': 'Sulfur hexafluoride',
-    'NF3': 'Nitrogen trifluoride',
-}
-
 USD_PER_USD = 'USD/USD'
 KG_PER_USD = 'kg CO2e/USD'
 USD = 'USD'
@@ -118,10 +107,10 @@ def _Ldom(b: CedaBuild) -> pd.DataFrame:
     return compute_L_matrix(A=_Adom(b))
 
 
-def _A_margin(_b: CedaBuild) -> pd.DataFrame:
-    from bedrock.publish.model_objects import get_A_margin
+def _A_margin(b: CedaBuild) -> pd.DataFrame:
+    from bedrock.transform.eeio.derived import derive_ceda_A_margin_usa
 
-    return get_A_margin()
+    return derive_ceda_A_margin_usa(b.year, b.version)
 
 
 def _B(b: CedaBuild) -> pd.DataFrame:
