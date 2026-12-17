@@ -32,3 +32,14 @@ GHG_MAPPING = {  # GHG->GHG_DETAILED
     "SF6": ["SF6"],
     "NF3": ["NF3"],
 }
+
+#: The display name of each gas in GHG.
+GAS_NAMES: ta.Dict[GHG_LITERAL, str] = {
+    "CO2": "Carbon dioxide",
+    "CH4": "Methane",
+    "N2O": "Nitrous oxide",
+    "HFCs": "Hydrofluorocarbons",
+    "PFCs": "Perfluorocarbons",
+    "SF6": "Sulfur hexafluoride",
+    "NF3": "Nitrogen trifluoride",
+}

@@ -2,78 +2,24 @@
 
 from __future__ import annotations
 
-COUNTRY_NAMES: dict[str, str] = {
-    'ARG': 'Argentina',
-    'AUS': 'Australia',
-    'AUT': 'Austria',
-    'BEL': 'Belgium',
-    'BGR': 'Bulgaria',
-    'BRA': 'Brazil',
-    'CAN': 'Canada',
-    'CHE': 'Switzerland',
-    'CHL': 'Chile',
-    'CHN': 'China',
-    'COL': 'Colombia',
-    'CRI': 'Costa Rica',
-    'CYP': 'Cyprus',
-    'CZE': 'Czechia',
-    'DEU': 'Germany',
-    'DNK': 'Denmark',
-    'ESP': 'Spain',
-    'EST': 'Estonia',
-    'FIN': 'Finland',
-    'FRA': 'France',
-    'GBR': 'United Kingdom',
-    'GRC': 'Greece',
-    'HKG': 'Hong Kong',
-    'HRV': 'Croatia',
-    'HUN': 'Hungary',
-    'IDN': 'Indonesia',
-    'IND': 'India',
-    'IRL': 'Ireland',
-    'ISL': 'Iceland',
-    'ISR': 'Israel',
-    'ITA': 'Italy',
-    'JPN': 'Japan',
-    'KAZ': 'Kazakhstan',
-    'KHM': 'Cambodia',
-    'KOR': 'South Korea',
-    'LAO': 'Laos',
-    'LTU': 'Lithuania',
-    'LUX': 'Luxembourg',
-    'LVA': 'Latvia',
-    'MAR': 'Morocco',
-    'MEX': 'Mexico',
-    'MLT': 'Malta',
-    'MMR': 'Myanmar',
-    'MYS': 'Malaysia',
-    'NLD': 'Netherlands',
-    'NOR': 'Norway',
-    'NZL': 'New Zealand',
-    'PER': 'Peru',
-    'PHL': 'Philippines',
-    'POL': 'Poland',
-    'PRT': 'Portugal',
-    'ROU': 'Romania',
+import pycountry
+
+#: Codes pycountry has no name for, or names differently from ceda.
+NAME_OVERRIDES: dict[str, str] = {
     'ROW': 'Rest of the world',
     'RUS': 'Russia',
-    'SAU': 'Saudi Arabia',
-    'SGP': 'Singapore',
-    'SVK': 'Slovakia',
-    'SVN': 'Slovenia',
-    'SWE': 'Sweden',
-    'THA': 'Thailand',
-    'TUN': 'Tunisia',
-    'TUR': 'Türkiye',
-    'TWN': 'Taiwan',
-    'VNM': 'Vietnam',
-    'ZAF': 'South Africa',
 }
 
 
 def country_name(code: str) -> str:
-    """The full name for a code; raises for a code with no name."""
-    try:
-        return COUNTRY_NAMES[code]
-    except KeyError:
-        raise ValueError(f'no country name for {code!r}') from None
+    """The full name for an ISO 3166 alpha-3 code; raises for a code with no name.
+
+    pycountry's common name where it has one (``Bolivia``), else its name,
+    unless :data:`NAME_OVERRIDES` gives one.
+    """
+    if code in NAME_OVERRIDES:
+        return NAME_OVERRIDES[code]
+    country = pycountry.countries.get(alpha_3=code)
+    if country is None:
+        raise ValueError(f'no country name for {code!r}')
+    return str(getattr(country, 'common_name', None) or country.name)

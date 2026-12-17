@@ -45,12 +45,12 @@ from bedrock.publish.release.dictionary import dictionary_frame
 from bedrock.publish.release.objects import (
     COMMODITY,
     GAS,
-    GAS_NAMES,
     CedaBuild,
     ReleaseObject,
     release_objects,
 )
 from bedrock.publish.release.parquet import PARQUET_FIELDS, write_matrices
+from bedrock.utils.emissions.ghg import GAS_NAMES
 
 if ta.TYPE_CHECKING:
     from openpyxl.worksheet.worksheet import Worksheet
@@ -359,11 +359,9 @@ def contents_frame(
     return pd.DataFrame(rows).reindex(columns=columns).fillna('')
 
 
-def generated_from(release: Release) -> str:
-    """Where the release came from: the code at its commit, and the config."""
-    sha = release.build['us_model_git_sha']
-    config = release.build['config_name']
-    return f'Generated from {REPO_URL}/tree/{sha} using the {config} model config.'
+def code_link(release: Release) -> str:
+    """The code the release was built from, at its commit; in the json only."""
+    return f'{REPO_URL}/tree/{release.build["us_model_git_sha"]}'
 
 
 def citation(cover: Cover) -> str:
@@ -382,10 +380,7 @@ def cover_fields(release: Release, cover: Cover) -> dict[str, ta.Any]:
     return {
         'Dataset': dataset_title(release.year),
         'Version': cover.version,
-        'Description': (
-            f'{cover.description.format(year=release.year)} '
-            f'{generated_from(release)}'
-        ),
+        'Description': cover.description.format(year=release.year),
         'Date': cover.date,
         'Authors': cover.authors,
         'DOI': cover.doi,
@@ -660,6 +655,7 @@ def write_release(
         'Dataset': fields['Dataset'],
         'Description': fields['Description'],
         'shapes': dict(zip(contents['Sheet'], contents['Shape'])),
+        'code': code_link(release),
         'build': release.build,
     }
     write_metadata(paths['json'], shared, release.year, year)
