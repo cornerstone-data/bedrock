@@ -414,3 +414,47 @@ def derive_consumption_footprint_usa(year: int, version: str) -> pd.Series[float
         footprint, _ceda_us_files(year, version).reference
     )
     return footprint
+
+
+@functools.cache
+def derive_household_direct_emissions_usa() -> pd.Series[float]:
+    """US households' direct emissions by gas, kg CO2e (``h_h``, equation 6).
+
+    From the ``F01000`` column of the GHG FBS, with the gas rows of
+    ``derive_B_usa()``. Gases households don't emit are zero; a gas outside
+    ``B`` raises.
+    """
+    from bedrock.transform.allocation.derived import (  # noqa: PLC0415
+        load_household_direct_emissions,
+    )
+    from bedrock.transform.eeio.footprint import (  # noqa: PLC0415
+        compute_household_direct,
+    )
+
+    e_h = load_household_direct_emissions()
+    gases = derive_B_usa().index
+    extra = sorted(set(e_h.index) - set(gases))
+    if extra:
+        raise ValueError(f'household emissions have gases outside B: {extra}')
+    h_h = compute_household_direct(e_h=e_h.reindex(gases, fill_value=0.0))
+    h_h.index.name = gases.name
+    return h_h
+
+
+@functools.cache
+def derive_consumption_based_emissions_usa(year: int, version: str) -> pd.Series[float]:
+    """US consumption-based emissions by gas, kg CO2e (equation 10, #1367).
+
+    ceda's checked footprint plus households' direct emissions. Not yet
+    published.
+    """
+    from bedrock.transform.eeio.footprint import (  # noqa: PLC0415
+        compute_consumption_footprint,
+    )
+
+    # Raises unless the footprint without households matches ceda's.
+    derive_consumption_footprint_usa(year, version)
+    return compute_consumption_footprint(
+        derive_footprint_parts_usa(year, version),
+        derive_household_direct_emissions_usa(),
+    )
