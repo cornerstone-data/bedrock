@@ -16,10 +16,14 @@ with ceda's import emission factors.
 # ruff: noqa: PLC0415
 from __future__ import annotations
 
+import logging
 import typing as ta
 from collections.abc import Callable
 
+import numpy as np
 import pandas as pd
+
+logger = logging.getLogger(__name__)
 
 COMMODITY = 'commodity'
 GAS = 'gas'
@@ -35,6 +39,13 @@ KG = 'kg CO2e'
 PRODUCER = 'producer'
 #: Customs value plus freight, insurance and duty; defined in the Dictionary.
 PORT = 'US port value'
+
+#: Negative coefficients down to this size are rounding; they are set to 0.
+NEGATIVE_COEFFICIENT_FLOOR = 1e-6
+#: Negative final demand down to this many dollars is rounding; set to 0.
+NEGATIVE_DOLLAR_FLOOR = 1.0
+#: How far each cell of M may move from ceda's M once those are set to 0.
+M_AGAINST_CEDA_RTOL = 1e-5
 
 BEDROCK = 'bedrock'
 CEDA = 'ceda'
@@ -83,12 +94,44 @@ def _final_demand(b: CedaBuild) -> ta.Any:
     return derive_ceda_us_final_demand_usa(b.year, b.version)
 
 
+Value = ta.TypeVar('Value', pd.DataFrame, pd.Series)
+
+
+def zero_small_negatives(value: Value, floor: float, name: str) -> Value:
+    """Set negatives down to ``-floor`` to 0; raise on any below ``-floor``.
+
+    Negatives this small are taken as rounding; larger ones are errors.
+    """
+    values = value.to_numpy(dtype=float)
+    if (values < -floor).any():
+        raise ValueError(
+            f'{name} has negatives below -{floor:g}: min {np.nanmin(values):.3g}'
+        )
+    count = int((values < 0).sum())
+    if count:
+        logger.info(
+            'release: %s has %d negatives down to %.3g, set to 0',
+            name,
+            count,
+            np.nanmin(values),
+        )
+    return value.mask(value < 0, 0.0)
+
+
 def _Adom(b: CedaBuild) -> pd.DataFrame:
-    return ta.cast(pd.DataFrame, _ceda_matrices(b).A_dom)
+    return zero_small_negatives(
+        ta.cast(pd.DataFrame, _ceda_matrices(b).A_dom),
+        NEGATIVE_COEFFICIENT_FLOOR,
+        'Adom',
+    )
 
 
 def _Aimp(b: CedaBuild) -> pd.DataFrame:
-    return ta.cast(pd.DataFrame, _ceda_matrices(b).A_imp)
+    return zero_small_negatives(
+        ta.cast(pd.DataFrame, _ceda_matrices(b).A_imp),
+        NEGATIVE_COEFFICIENT_FLOOR,
+        'Aimp',
+    )
 
 
 def _A(b: CedaBuild) -> pd.DataFrame:
@@ -124,9 +167,37 @@ def _Mdom(b: CedaBuild) -> pd.DataFrame:
 
 
 def _M(b: CedaBuild) -> pd.DataFrame:
-    from bedrock.transform.eeio.derived import derive_M_with_imports_usa
+    """``Mdom + Mimp Aimp Ldom`` on the release's own matrices.
 
-    return derive_M_with_imports_usa(b.year, b.version)
+    Checked cell by cell against ceda's M (``derive_M_with_imports_usa``, itself
+    checked to 1e-10), to ``M_AGAINST_CEDA_RTOL``: they differ only where small
+    negatives were set to 0.
+    """
+    from bedrock.transform.eeio.derived import derive_M_with_imports_usa
+    from bedrock.transform.eeio.footprint import compute_M_with_imports
+
+    M = compute_M_with_imports(B=_B(b), M_m=_Mimp(b), A_m=_Aimp(b), A_d=_Adom(b))
+    check_close_to_ceda(M, derive_M_with_imports_usa(b.year, b.version), 'M')
+    return M
+
+
+def check_close_to_ceda(
+    value: pd.DataFrame,
+    ceda: pd.DataFrame,
+    name: str,
+    rtol: float = M_AGAINST_CEDA_RTOL,
+) -> None:
+    """Raise unless each cell is within ``rtol`` of ceda's (1e-10 of its largest)."""
+    ceda = ceda.reindex(index=value.index, columns=value.columns)
+    if ceda.isna().to_numpy().any():
+        raise ValueError(f"{name} and ceda's do not cover the same rows and columns")
+    diff = np.abs(value.to_numpy() - ceda.to_numpy())
+    tol = rtol * np.abs(ceda.to_numpy()) + 1e-10 * np.abs(ceda.to_numpy()).max()
+    if (diff > tol).any():
+        raise ValueError(
+            f"{name} differs from ceda's by more than {rtol:g} in "
+            f'{int((diff > tol).sum())} cells'
+        )
 
 
 def _Mimp(b: CedaBuild) -> pd.DataFrame:
@@ -159,12 +230,18 @@ def _n_margin(b: CedaBuild) -> pd.DataFrame:
     return out
 
 
+def _ynab(b: CedaBuild) -> pd.Series:
+    return zero_small_negatives(
+        ta.cast(pd.Series, _final_demand(b).y_nab), NEGATIVE_DOLLAR_FLOOR, 'ynab'
+    )
+
+
 def _q(b: CedaBuild) -> pd.Series:
     """``Ldom ynab``: ceda's y_nab is ``q - Adom q``, so this gives back q."""
     Ldom = _Ldom(b)
-    q = Ldom @ _final_demand(b).y_nab.reindex(Ldom.columns).fillna(0.0)
+    q = Ldom @ _ynab(b).reindex(Ldom.columns).fillna(0.0)
     q.name = 'q'
-    return ta.cast(pd.Series, q)
+    return q
 
 
 def _E(b: CedaBuild) -> pd.DataFrame:
@@ -174,8 +251,10 @@ def _E(b: CedaBuild) -> pd.DataFrame:
 
 
 def _exports(b: CedaBuild) -> pd.Series:
-    y = _final_demand(b)
-    return ta.cast(pd.Series, y.y_nab - y.y_c_d)
+    exports = _ynab(b) - _final_demand(b).y_c_d
+    return zero_small_negatives(
+        ta.cast(pd.Series, exports), NEGATIVE_DOLLAR_FLOOR, 'exports'
+    )
 
 
 def _household(_b: CedaBuild) -> pd.Series:
@@ -488,7 +567,7 @@ def release_objects() -> list[ReleaseObject]:
             'ynab = ydom + exports',
             CEDA,
             'Final consumption from US producers plus exports.',
-            lambda b: _final_demand(b).y_nab,
+            _ynab,
         ),
         ReleaseObject(
             'exports',
