@@ -527,24 +527,91 @@ def download_template(dest_dir: str) -> str:
     return path
 
 
-#: Drive MIME type of each release file, by its key in ``write_release``'s paths.
-UPLOAD_MIME_TYPES = {
-    'xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    'json': 'application/json',
-    'parquet': 'application/vnd.apache.parquet',
-}
+#: The files every year's build merges into, by their key in the paths.
+SHARED_FILES = ('json', 'parquet')
+
+
+def release_paths(year: int, version: str, out_dir: str) -> dict[str, str]:
+    """Where one year's workbook and the dataset's json and parquet are written."""
+    return {
+        'xlsx': os.path.join(out_dir, f'{release_name(year, version)}.xlsx'),
+        'json': os.path.join(out_dir, metadata_name(version)),
+        'parquet': os.path.join(out_dir, parquet_name(version)),
+    }
+
+
+def _drive_release_files() -> dict[str, str]:
+    """The files in the US Matrices Drive folder: id by name."""
+    from bedrock.utils.io.gcp import list_drive_folder
+
+    return {f['name']: f['id'] for f in list_drive_folder(RELEASE_DRIVE_FOLDER_ID)}
+
+
+def pull_shared_files(paths: dict[str, str]) -> list[str]:
+    """Replace the local json and parquet with Drive's, where Drive has them.
+
+    Run before a build that will upload, so the year is merged into every year
+    already published, not into whatever the local folder holds.
+    """
+    from bedrock.utils.io.gcp import download_drive_file
+
+    on_drive = _drive_release_files()
+    pulled = []
+    for key in SHARED_FILES:
+        name = os.path.basename(paths[key])
+        if name in on_drive:
+            download_drive_file(on_drive[name], paths[key])
+            pulled.append(name)
+    return pulled
+
+
+def _years(json_path: str) -> set[str]:
+    with open(json_path, encoding='utf-8') as f:
+        return set(json.load(f).get('years', {}))
+
+
+def check_keeps_drive_years(paths: dict[str, str]) -> None:
+    """Raise if uploading would drop a year the Drive json already has."""
+    from bedrock.utils.io.gcp import download_drive_file
+
+    name = os.path.basename(paths['json'])
+    on_drive = _drive_release_files()
+    if name not in on_drive:
+        return
+    with tempfile.TemporaryDirectory() as tmp:
+        drive_json = os.path.join(tmp, name)
+        download_drive_file(on_drive[name], drive_json)
+        missing = sorted(_years(drive_json) - _years(paths['json']))
+    if missing:
+        raise ValueError(
+            f'Drive has years {missing} that the local {name} lacks: uploading '
+            'would drop them. Build with --upload_to_drive, which merges into '
+            "Drive's files first."
+        )
 
 
 def upload_release(paths: dict[str, str]) -> dict[str, str]:
     """Put the release files in the US Matrices Drive folder; returns their ids.
 
     A file already there under the same name gets a new version, so its link
-    stays the same.
+    stays the same. Raises before uploading anything if the json would drop a
+    year Drive already has.
     """
-    from bedrock.utils.io.gcp import upload_drive_file
+    from bedrock.utils.io.gcp import (
+        DRIVE_MIME_JSON,
+        DRIVE_MIME_PARQUET,
+        DRIVE_MIME_XLSX,
+        upload_drive_file,
+    )
 
+    mime_types = {
+        'xlsx': DRIVE_MIME_XLSX,
+        'json': DRIVE_MIME_JSON,
+        'parquet': DRIVE_MIME_PARQUET,
+    }
+    check_keeps_drive_years(paths)
     return {
-        key: upload_drive_file(path, RELEASE_DRIVE_FOLDER_ID, UPLOAD_MIME_TYPES[key])
+        key: upload_drive_file(path, RELEASE_DRIVE_FOLDER_ID, mime_types[key])
         for key, path in paths.items()
     }
 
@@ -621,12 +688,7 @@ def write_release(
     template is downloaded from Drive. ``internal`` adds the Source column.
     """
     os.makedirs(out_dir, exist_ok=True)
-    name = release_name(release.year, cover.version)
-    paths = {
-        'xlsx': os.path.join(out_dir, f'{name}.xlsx'),
-        'json': os.path.join(out_dir, metadata_name(cover.version)),
-        'parquet': os.path.join(out_dir, parquet_name(cover.version)),
-    }
+    paths = release_paths(release.year, cover.version, out_dir)
     dimensions = _dimensions()
     contents = contents_frame(release, dimensions, internal=internal)
     dictionary = dictionary_frame()

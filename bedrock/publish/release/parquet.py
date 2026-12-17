@@ -53,7 +53,7 @@ PARQUET_FIELDS: dict[str, str] = {
     'matrix': 'Matrix or vector, named as its sheet in the workbooks and in contents.',
     'row': 'Row label: commodity code, gas, or Total GHGs.',
     'column': (
-        'Column label: a commodity code, or a country for import_shares; empty '
+        'Column label: a commodity code, or a country for import_shares; null '
         'for a column vector.'
     ),
     'value': 'Value, in the unit given in contents for the matrix.',
