@@ -16,6 +16,7 @@ facades; they always call the Cornerstone-schema implementation.
 from __future__ import annotations
 
 import functools
+import typing as ta
 
 import pandas as pd
 
@@ -36,6 +37,15 @@ from bedrock.utils.schemas.single_region_types import (
     SingleRegionYtotAndTradeVectorSet,
     SingleRegionYVectorSet,
 )
+
+if ta.TYPE_CHECKING:
+    from bedrock.transform.eeio.footprint import FootprintParts
+    from bedrock.transform.eeio.import_emission_factors import (
+        CedaFiles,
+        CedaUSFinalDemand,
+        CedaUSMatrices,
+        ImportEmissionFactors,
+    )
 
 
 def _reaggregation_published() -> bool:
@@ -236,3 +246,171 @@ def derive_D_usa() -> pd.DataFrame:
     D = derive_C_usa() @ derive_B_usa()
     D.columns.name = 'sector'
     return D
+
+
+@functools.cache
+def _ceda_us_files(year: int, version: str) -> CedaFiles:
+    """One ceda build's files, checked against this model's metadata (#1365).
+
+    ``year`` is the model year and ``version`` the ceda git sha in the file
+    names. The files are checked against the active config's snapshot, so
+    ``year`` must be its ``model_base_year``.
+    """
+    from bedrock.transform.eeio.import_emission_factors import (  # noqa: PLC0415
+        accepted_snapshot_keys,
+        check_metadata,
+        load_import_emission_factor_files,
+    )
+    from bedrock.utils.config.usa_config import (  # noqa: PLC0415
+        CANONICAL_USA_CONFIG,
+        get_usa_config,
+    )
+    from bedrock.utils.snapshots.loader import current_snapshot_key  # noqa: PLC0415
+    from bedrock.utils.snapshots.releases import (  # noqa: PLC0415
+        ef_dollar_year_for_snapshot,
+    )
+
+    cfg = get_usa_config()
+    if year != cfg.model_base_year:
+        raise ValueError(
+            f'ceda US files for {year} need a config with model_base_year {year}, '
+            f'not {cfg.model_base_year}'
+        )
+    key = current_snapshot_key()
+    files = load_import_emission_factor_files(year, version)
+    check_metadata(
+        files.metadata,
+        version=version,
+        snapshot_keys=accepted_snapshot_keys(
+            key, CANONICAL_USA_CONFIG, year, ef_dollar_year_for_snapshot(key)
+        ),
+        gwp_basis=cfg.ipcc_ar_version,
+        year=year,
+    )
+    return files
+
+
+@functools.cache
+def derive_ceda_us_matrices_usa(year: int, version: str) -> CedaUSMatrices:
+    """ceda's US ``A_imp``, ``A_dom`` and ``B`` (#1365).
+
+    They replace ``Aimp_USA``, ``Adom_USA`` and ``B_USA`` when imports carry
+    foreign emissions, with the rows and columns of ``derive_B_usa()``.
+    """
+    from bedrock.transform.eeio.import_emission_factors import (  # noqa: PLC0415
+        build_us_matrices,
+    )
+
+    return build_us_matrices(_ceda_us_files(year, version).matrices, derive_B_usa())
+
+
+@functools.cache
+def derive_M_m_usa(year: int, version: str) -> ImportEmissionFactors:
+    """ceda's import emission factors ``M_m`` and ``M_m_fd`` (#1365).
+
+    Gas x commodity, kg CO2e per dollar of US imports at the port, with the
+    rows and columns of ``derive_B_usa()``.
+    """
+    from bedrock.transform.eeio.footprint import compute_M_d  # noqa: PLC0415
+    from bedrock.transform.eeio.import_emission_factors import (  # noqa: PLC0415
+        build_import_emission_factors,
+    )
+
+    def domestic() -> pd.DataFrame:
+        us = derive_ceda_us_matrices_usa(year, version)
+        return compute_M_d(B=us.B, A_d=us.A_dom)
+
+    return build_import_emission_factors(
+        _ceda_us_files(year, version).table,
+        year=year,
+        like=derive_B_usa(),
+        domestic=domestic,
+    )
+
+
+@functools.cache
+def derive_M_with_imports_usa(year: int, version: str) -> pd.DataFrame:
+    """US ``M = M_d + M_mi`` with imports at their foreign emissions (#1365).
+
+    ``footprint.compute_M_with_imports`` on ceda's US matrices, checked against
+    ceda's own US ``M`` to ``REBUILD_ATOL``. Not yet published (#1366).
+    """
+    from bedrock.transform.eeio.footprint import (  # noqa: PLC0415
+        compute_M_with_imports,
+    )
+    from bedrock.transform.eeio.import_emission_factors import (  # noqa: PLC0415
+        check_M_against_reference,
+    )
+
+    us = derive_ceda_us_matrices_usa(year, version)
+    M = compute_M_with_imports(
+        B=us.B, M_m=derive_M_m_usa(year, version).M_m, A_m=us.A_imp, A_d=us.A_dom
+    )
+    check_M_against_reference(M, _ceda_us_files(year, version).reference)
+    return M
+
+
+@functools.cache
+def derive_ceda_us_final_demand_usa(year: int, version: str) -> CedaUSFinalDemand:
+    """ceda's US ``y_c`` (domestic and imported) and ``y_nab`` (#1365).
+
+    They go with ceda's US A, with the columns of ``derive_B_usa()``.
+    """
+    from bedrock.transform.eeio.import_emission_factors import (  # noqa: PLC0415
+        build_us_final_demand,
+    )
+
+    files = _ceda_us_files(year, version)
+    return build_us_final_demand(files.final_demand, files.metadata, derive_B_usa())
+
+
+@functools.cache
+def derive_footprint_parts_usa(year: int, version: str) -> FootprintParts:
+    """The three parts of the US footprint, gas x commodity consumed (#1365).
+
+    EPA 600/R-23/319 equations 7-9, without household direct emissions, on
+    ceda's US matrices, factors and final demand. See ``footprint.py``.
+    """
+    from bedrock.transform.eeio.footprint import (  # noqa: PLC0415
+        compute_footprint_parts,
+        compute_M_d,
+        compute_M_mi,
+    )
+    from bedrock.transform.eeio.import_emission_factors import (  # noqa: PLC0415
+        ImportEmissionFactorError,
+    )
+
+    factors = derive_M_m_usa(year, version)
+    if factors.M_m_fd is None:
+        raise ImportEmissionFactorError('the footprint needs final-use factors')
+    us = derive_ceda_us_matrices_usa(year, version)
+    y = derive_ceda_us_final_demand_usa(year, version)
+    return compute_footprint_parts(
+        M_d=compute_M_d(B=us.B, A_d=us.A_dom),
+        M_mi=compute_M_mi(M_m=factors.M_m, A_m=us.A_imp, A_d=us.A_dom),
+        M_m_fd=factors.M_m_fd,
+        y_d=y.y_c_d,
+        y_m=y.y_c_m,
+    )
+
+
+@functools.cache
+def derive_consumption_footprint_usa(year: int, version: str) -> pd.Series[float]:
+    """US consumption footprint by gas, kg CO2e, before household direct (#1365).
+
+    Equation 10 over ``derive_footprint_parts_usa``, checked against ceda's
+    footprint to ``FOOTPRINT_RTOL``. Household direct emissions (``h_h``,
+    equation 6) are added in #1367. Not yet published.
+    """
+    from bedrock.transform.eeio.footprint import (  # noqa: PLC0415
+        compute_consumption_footprint,
+    )
+    from bedrock.transform.eeio.import_emission_factors import (  # noqa: PLC0415
+        check_footprint_against_reference,
+    )
+
+    footprint = compute_consumption_footprint(derive_footprint_parts_usa(year, version))
+    check_footprint_against_reference(
+        footprint, _ceda_us_files(year, version).reference
+    )
+    return footprint
