@@ -201,7 +201,14 @@ def test_write_release(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert set(paths) == {'xlsx', 'json'}
     text = Path(paths['json']).read_text(encoding='utf-8')
     meta = json.loads(text)
-    assert meta['cover']['Dataset'] == 'US Matrices 2024'
+    assert Path(paths['json']).name == 'Cornerstone_EEIO_v1_0_US_metadata.json'
+    assert meta['cover']['Dataset'] == 'US Matrices'
+    assert 'Description' not in meta['cover']
+    assert list(meta['years']) == ['2024']
+    assert meta['years']['2024']['file'] == 'Cornerstone_EEIO_v1_0_US_2024.xlsx'
+    assert meta['years']['2024']['Dataset'] == 'US Matrices 2024'
+    assert meta['years']['2024']['Description'] == cover['Description']
+    assert meta['years']['2024']['build']['us_model_git_sha'] == 'a' * 40
     assert [o['Sheet'] for o in meta['contents']] == SHEETS
     assert meta['dimensions']['gases'][0] == {
         'Gas': 'CH4', 'Name': 'Methane', 'Unit': 'kg CO2e'
@@ -209,6 +216,18 @@ def test_write_release(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # Only the link to the code names it.
     text = text.replace(writer.REPO_URL, '')
     assert 'ceda' not in text.lower() and 'bedrock' not in text.lower()
+
+
+def test_metadata_keeps_every_year(tmp_path: Path) -> None:
+    path = str(tmp_path / 'meta.json')
+    shared = {'cover': {'Dataset': 'US Matrices'}, 'contents': [{'Sheet': 'A'}]}
+    for year in (2024, 2017, 2024):
+        entry = {'file': f'f_{year}.xlsx', 'build': {'year': year}}
+        writer.write_metadata(path, shared, year, entry)
+    meta = json.loads(Path(path).read_text(encoding='utf-8'))
+    assert list(meta['years']) == ['2017', '2024']
+    assert meta['years']['2017']['file'] == 'f_2017.xlsx'
+    assert meta['contents'] == [{'Sheet': 'A'}]
 
 
 def test_published_text_names_no_internal_tool() -> None:

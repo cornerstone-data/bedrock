@@ -48,7 +48,9 @@ def _set_config(config_name: str, year: int) -> None:
         )
 
 
-@click.command(help='Build one year of the US model release: xlsx and metadata json.')
+@click.command(
+    help='Build one year of the US model release: its xlsx, and its entry in the metadata json.'
+)
 @click.option('--year', required=True, type=int, help='Model year.')
 @click.option(
     '--ceda_version',

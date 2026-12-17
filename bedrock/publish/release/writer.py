@@ -1,8 +1,8 @@
 """Write one year of the US model release: a workbook and its metadata.
 
-Two files, named ``Cornerstone_EEIO_v{major}_{minor}_US_{year}``:
+A workbook per year, and one metadata json for every year:
 
-- ``.xlsx``, written into the Cornerstone dataset template (a Drive file,
+- ``Cornerstone_EEIO_v{major}_{minor}_US_{year}.xlsx``, written into the Cornerstone dataset template (a Drive file,
   downloaded at each build), in this order:
   ``Cover`` (the template's, filled in), ``Contents`` (one row per sheet),
   ``Data Dictionary`` (the fields of the table sheets), one sheet per object
@@ -10,8 +10,10 @@ Two files, named ``Cornerstone_EEIO_v{major}_{minor}_US_{year}``:
   ``commodities_meta``, ``gases`` and ``gwps``. ``gwps`` gives each flowable's
   GWP: the gas rows are kg CO2e, so there is no C matrix. Row vectors are
   written as a column, transposed for readability; commodity codes are text.
-- ``_metadata.json``: the same cover, contents, dictionary and reference
-  tables, plus the build it came from.
+- ``Cornerstone_EEIO_v{major}_{minor}_US_metadata.json``: the dataset's cover,
+  contents, dictionary and reference tables once, and under ``years`` each
+  year's file, title, description and the build it came from. Each year's
+  build adds or replaces its own entry and keeps the others.
 
 The published files name no internal tool. ``internal=True`` adds a Source
 column to Contents (which model computes each table), for internal testing.
@@ -141,10 +143,20 @@ REFERENCE_TABLES: tuple[tuple[str, str, str, str], ...] = (
 )
 
 
+def _name_stem(version: str) -> str:
+    """``Cornerstone_EEIO_v1_0_US`` for version ``1.0-2026``."""
+    major_minor = version.split('-')[0].replace('.', '_')
+    return f'Cornerstone_EEIO_v{major_minor}_US'
+
+
 def release_name(year: int, version: str) -> str:
     """``Cornerstone_EEIO_v1_0_US_2024`` for version ``1.0-2026``."""
-    major_minor = version.split('-')[0].replace('.', '_')
-    return f'Cornerstone_EEIO_v{major_minor}_US_{year}'
+    return f'{_name_stem(version)}_{year}'
+
+
+def metadata_name(version: str) -> str:
+    """``Cornerstone_EEIO_v1_0_US_metadata.json``: one for every year's file."""
+    return f'{_name_stem(version)}_metadata.json'
 
 
 #: The dataset the DOI is for: every year's file together.
@@ -589,7 +601,7 @@ def write_release(
     name = release_name(release.year, cover.version)
     paths = {
         'xlsx': os.path.join(out_dir, f'{name}.xlsx'),
-        'json': os.path.join(out_dir, f'{name}_metadata.json'),
+        'json': os.path.join(out_dir, metadata_name(cover.version)),
     }
     dimensions = _dimensions()
     contents = contents_frame(release, dimensions, internal=internal)
@@ -600,16 +612,52 @@ def write_release(
             paths['xlsx'], template, release, cover, contents, dictionary, dimensions
         )
 
-    meta = {
-        'cover': cover_fields(release, cover),
-        'build': release.build,
+    fields = cover_fields(release, cover)
+    shared = {
+        'cover': {
+            'Dataset': DATASET_NAME,
+            **{k: v for k, v in fields.items() if k not in ('Dataset', 'Description')},
+        },
         'contents': contents.to_dict(orient='records'),
         'dictionary': dictionary.to_dict(orient='records'),
         'dimensions': {
             name: frame.to_dict(orient='records') for name, frame in dimensions.items()
         },
     }
-    with open(paths['json'], 'w', encoding='utf-8') as f:
-        json.dump(meta, f, indent=2, default=str)
+    year = {
+        'file': os.path.basename(paths['xlsx']),
+        'Dataset': fields['Dataset'],
+        'Description': fields['Description'],
+        'build': release.build,
+    }
+    write_metadata(paths['json'], shared, release.year, year)
     logger.info('release: wrote %s', paths)
     return paths
+
+
+def write_metadata(
+    path: str, shared: dict[str, ta.Any], year: int, entry: dict[str, ta.Any]
+) -> None:
+    """Add or replace one year in the dataset's metadata json, keeping the others.
+
+    The shared parts are the latest build's; a change from what the file held
+    is logged, since the other years' workbooks were written with the old ones.
+    """
+    meta: dict[str, ta.Any] = {}
+    if os.path.exists(path):
+        with open(path, encoding='utf-8') as f:
+            meta = json.load(f)
+    new = json.loads(json.dumps(shared, default=str))
+    for key, value in new.items():
+        if (
+            key in meta
+            and meta[key] != value
+            and set(meta.get('years', {})) - {str(year)}
+        ):
+            logger.warning(
+                'release: metadata %s changed since the other years were written', key
+            )
+    years = {**meta.get('years', {}), str(year): entry}
+    meta = {**new, 'years': {y: years[y] for y in sorted(years)}}
+    with open(path, 'w', encoding='utf-8') as f:
+        json.dump(meta, f, indent=2, default=str)
