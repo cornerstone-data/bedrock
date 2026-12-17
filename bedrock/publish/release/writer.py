@@ -1,6 +1,6 @@
 """Write one year of the US model release: a workbook and its metadata.
 
-A workbook per year, and one metadata json for every year:
+A workbook per year, and one metadata json and one parquet for every year:
 
 - ``Cornerstone_EEIO_v{major}_{minor}_US_{year}.xlsx``, written into the Cornerstone dataset template (a Drive file,
   downloaded at each build), in this order:
@@ -14,11 +14,16 @@ A workbook per year, and one metadata json for every year:
   contents, dictionary and reference tables once, and under ``years`` each
   year's file, title, description and the build it came from. Each year's
   build adds or replaces its own entry and keeps the others.
+- ``Cornerstone_EEIO_v{major}_{minor}_US.parquet``: every matrix and vector of
+  every year, one row per cell, with the metadata json in the file's metadata
+  (see :mod:`bedrock.publish.release.parquet`). Each year's build replaces its
+  own rows.
+
+All three go in one folder locally, and in the US Matrices Drive folder with
+``upload_to_drive``.
 
 The published files name no internal tool. ``internal=True`` adds a Source
 column to Contents (which model computes each table), for internal testing.
-
-A parquet form of the objects, for fast loading in code, comes later.
 
 The release is the model with imports at their foreign emissions, from the ceda
 build named by year and version, checked against ceda before anything is written.
@@ -45,6 +50,7 @@ from bedrock.publish.release.objects import (
     ReleaseObject,
     release_objects,
 )
+from bedrock.publish.release.parquet import PARQUET_FIELDS, write_matrices
 
 if ta.TYPE_CHECKING:
     from openpyxl.worksheet.worksheet import Worksheet
@@ -152,6 +158,11 @@ def _name_stem(version: str) -> str:
 def release_name(year: int, version: str) -> str:
     """``Cornerstone_EEIO_v1_0_US_2024`` for version ``1.0-2026``."""
     return f'{_name_stem(version)}_{year}'
+
+
+def parquet_name(version: str) -> str:
+    """``Cornerstone_EEIO_v1_0_US.parquet``: every year's matrices and vectors."""
+    return f'{_name_stem(version)}.parquet'
 
 
 def metadata_name(version: str) -> str:
@@ -521,11 +532,26 @@ def download_template(dest_dir: str) -> str:
     return path
 
 
-def upload_workbook(xlsx_path: str) -> str:
-    """Put the workbook in the US Matrices Drive folder; returns its Drive id."""
-    from bedrock.utils.io.gcp import DRIVE_MIME_XLSX, upload_drive_file
+#: Drive MIME type of each release file, by its key in ``write_release``'s paths.
+UPLOAD_MIME_TYPES = {
+    'xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'json': 'application/json',
+    'parquet': 'application/vnd.apache.parquet',
+}
 
-    return upload_drive_file(xlsx_path, RELEASE_DRIVE_FOLDER_ID, DRIVE_MIME_XLSX)
+
+def upload_release(paths: dict[str, str]) -> dict[str, str]:
+    """Put the release files in the US Matrices Drive folder; returns their ids.
+
+    A file already there under the same name gets a new version, so its link
+    stays the same.
+    """
+    from bedrock.utils.io.gcp import upload_drive_file
+
+    return {
+        key: upload_drive_file(path, RELEASE_DRIVE_FOLDER_ID, UPLOAD_MIME_TYPES[key])
+        for key, path in paths.items()
+    }
 
 
 def _write_workbook(
@@ -592,7 +618,9 @@ def write_release(
     template_path: str | None = None,
     internal: bool = False,
 ) -> dict[str, str]:
-    """Write the workbook and the metadata JSON; returns their paths.
+    """Write the workbook, and this year into the metadata json and parquet.
+
+    Returns the three paths.
 
     ``template_path`` is a local copy of the dataset template; without it the
     template is downloaded from Drive. ``internal`` adds the Source column.
@@ -602,6 +630,7 @@ def write_release(
     paths = {
         'xlsx': os.path.join(out_dir, f'{name}.xlsx'),
         'json': os.path.join(out_dir, metadata_name(cover.version)),
+        'parquet': os.path.join(out_dir, parquet_name(cover.version)),
     }
     dimensions = _dimensions()
     contents = contents_frame(release, dimensions, internal=internal)
@@ -623,6 +652,7 @@ def write_release(
         'dimensions': {
             name: frame.to_dict(orient='records') for name, frame in dimensions.items()
         },
+        'parquet_fields': PARQUET_FIELDS,
     }
     year = {
         'file': os.path.basename(paths['xlsx']),
@@ -630,15 +660,18 @@ def write_release(
         'Description': fields['Description'],
         'build': release.build,
     }
-    write_metadata(paths['json'], shared, release.year, year)
+    meta = write_metadata(paths['json'], shared, release.year, year)
+    write_matrices(paths['parquet'], release.year, release.values, meta)
     logger.info('release: wrote %s', paths)
     return paths
 
 
 def write_metadata(
     path: str, shared: dict[str, ta.Any], year: int, entry: dict[str, ta.Any]
-) -> None:
+) -> dict[str, ta.Any]:
     """Add or replace one year in the dataset's metadata json, keeping the others.
+
+    Returns the json as written.
 
     The shared parts are the latest build's; a change from what the file held
     is logged, since the other years' workbooks were written with the old ones.
@@ -661,3 +694,4 @@ def write_metadata(
     meta = {**new, 'years': {y: years[y] for y in sorted(years)}}
     with open(path, 'w', encoding='utf-8') as f:
         json.dump(meta, f, indent=2, default=str)
+    return meta

@@ -23,6 +23,7 @@ from bedrock.publish.release.objects import (
     ReleaseObject,
     release_objects,
 )
+from bedrock.publish.release.parquet import read_cells, read_metadata
 from bedrock.transform.eeio import derived as eeio_derived
 from bedrock.utils.config import usa_config as uc
 
@@ -198,7 +199,18 @@ def test_write_release(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     flagged = sum('numberStoredAsText="1"' in x for x in sheets)
     assert flagged == len(sheets) - 1  # all but the Cover
 
-    assert set(paths) == {'xlsx', 'json'}
+    assert set(paths) == {'xlsx', 'json', 'parquet'}
+    assert Path(paths['parquet']).name == 'Cornerstone_EEIO_v1_0_US.parquet'
+    assert set(read_cells(paths['parquet'])['matrix']) == {
+        'M',
+        'n',
+        'q',
+        'import_shares',
+    }
+    assert (
+        read_metadata(paths['parquet'])['years']['2024']['Dataset']
+        == 'US Matrices 2024'
+    )
     text = Path(paths['json']).read_text(encoding='utf-8')
     meta = json.loads(text)
     assert Path(paths['json']).name == 'Cornerstone_EEIO_v1_0_US_metadata.json'

@@ -49,7 +49,8 @@ def _set_config(config_name: str, year: int) -> None:
 
 
 @click.command(
-    help='Build one year of the US model release: its xlsx, and its entry in the metadata json.'
+    help='Build one year of the US model release: its xlsx, and its entries in the '
+    'metadata json and parquet.'
 )
 @click.option('--year', required=True, type=int, help='Model year.')
 @click.option(
@@ -83,7 +84,8 @@ def _set_config(config_name: str, year: int) -> None:
 @click.option(
     '--upload_to_drive',
     is_flag=True,
-    help='Also put the workbook in the US Matrices Drive folder.',
+    help='Also put the workbook, metadata json and parquet in the US Matrices '
+    'Drive folder.',
 )
 @click.option(
     '--output_dir',
@@ -107,7 +109,7 @@ def publish(
     from bedrock.publish.release.writer import (
         Cover,
         build_release,
-        upload_workbook,
+        upload_release,
         write_release,
     )
 
@@ -127,8 +129,8 @@ def publish(
         internal=internal,
     )
     if upload_to_drive:
-        drive_id = upload_workbook(paths['xlsx'])
-        click.echo(f'https://drive.google.com/file/d/{drive_id}')
+        for drive_id in upload_release(paths).values():
+            click.echo(f'https://drive.google.com/file/d/{drive_id}')
     logger.info('[TIMING] release built in %.1fs: %s', time.time() - t0, paths)
     for path in paths.values():
         click.echo(path)
