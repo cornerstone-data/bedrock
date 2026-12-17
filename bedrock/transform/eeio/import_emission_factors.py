@@ -21,6 +21,8 @@ the result as an ordinary extract input to
 - ``US_y_c`` and ``US_y_nab`` (parquet): ceda's US final demand, which goes with
   its A. ``y_c`` is households, investment and government, split into domestic
   and imported; ``y_nab`` is domestic only and includes exports.
+- ``US_import_shares`` (csv): where US imports come from, by commodity, country
+  and use (intermediate, final, total), as values and shares.
 - ``US_import_emission_factors_reference`` (csv): ceda's US ``M`` (``usa_M``) and
   US consumption footprint by gas. Bedrock's ``M`` must rebuild ``usa_M`` to
   :data:`REBUILD_ATOL`, and its footprint ceda's to :data:`FOOTPRINT_RTOL`.
@@ -60,6 +62,16 @@ FINAL_DEMAND_STEMS: dict[str, tuple[str, tuple[str, ...]]] = {
     'y_c': ('US_y_c', ('domestic', 'imported')),
     'y_nab': ('US_y_nab', ('domestic',)),
 }
+IMPORT_SHARES_STEM = 'US_import_shares'
+IMPORT_SHARES_COLUMNS: tuple[str, ...] = (
+    'Sector',
+    'Country',
+    'Use',
+    'Year',
+    'ImportValue',
+    'CountryShare',
+)
+IMPORT_SHARE_USES: tuple[str, ...] = ('intermediate', 'final', 'total')
 #: Metadata total -> (vector, column) it must equal.
 FINAL_DEMAND_SUMS: dict[str, tuple[str, str]] = {
     'y_c_domestic_sum': ('y_c', 'domestic'),
@@ -166,6 +178,7 @@ class CedaFiles(ta.NamedTuple):
     matrices: dict[str, pd.DataFrame]
     final_demand: dict[str, pd.DataFrame]
     reference: pd.DataFrame
+    import_shares: pd.DataFrame
 
 
 def _local_file(year: int, name: str) -> str:
@@ -202,7 +215,10 @@ def load_import_emission_factor_files(year: int, version: str) -> CedaFiles:
     reference = pd.read_csv(
         _local_file(year, f'{REFERENCE_STEM}_{tag}.csv'), dtype={'Sector': str}
     )
-    return CedaFiles(table, metadata, matrices, final_demand, reference)
+    import_shares = pd.read_csv(
+        _local_file(year, f'{IMPORT_SHARES_STEM}_{tag}.csv'), dtype={'Sector': str}
+    )
+    return CedaFiles(table, metadata, matrices, final_demand, reference, import_shares)
 
 
 def accepted_snapshot_keys(
@@ -494,6 +510,44 @@ def build_us_final_demand(
         y_c_m=out['y_c']['imported'],
         y_nab=out['y_nab']['domestic'],
     )
+
+
+def build_import_shares(
+    table: pd.DataFrame, *, year: int, like: pd.DataFrame
+) -> pd.DataFrame:
+    """Check ceda's import shares by commodity, country and use.
+
+    Every commodity must be in ``like``'s columns, the year must match, values
+    must be finite and not negative, and the shares of each commodity and use
+    must sum to 1.
+    """
+    absent = [c for c in IMPORT_SHARES_COLUMNS if c not in table.columns]
+    if absent:
+        raise ImportEmissionFactorError(f'import shares are missing columns {absent}')
+    out = table[list(IMPORT_SHARES_COLUMNS)].copy()
+    _require_only(out, 'Use', set(IMPORT_SHARE_USES))
+    _require_only(out, 'Year', {year})
+    extra = sorted(set(out['Sector']) - set(like.columns))
+    if extra:
+        raise ImportEmissionFactorError(
+            f'import shares have commodities outside the model: {extra[:10]}'
+        )
+    keys = ['Sector', 'Use', 'Country']
+    if out.duplicated(keys).any():
+        raise ImportEmissionFactorError('import shares repeat a commodity and country')
+    values = out[['ImportValue', 'CountryShare']].astype(float)
+    _require_finite('import shares', values)
+    if (values < 0.0).to_numpy().any():
+        raise ImportEmissionFactorError('import shares have negative values')
+    sums = values['CountryShare'].groupby([out['Sector'], out['Use']]).sum()
+    off = sums[(sums - 1.0).abs() > 1e-9]
+    if not off.empty:
+        raise ImportEmissionFactorError(
+            f'import shares of {len(off)} commodity and use pairs do not sum to 1, '
+            f'the first {off.index[0]} at {off.iloc[0]:.6g}'
+        )
+    out[['ImportValue', 'CountryShare']] = values
+    return out.sort_values(keys).reset_index(drop=True)
 
 
 def check_footprint_against_reference(

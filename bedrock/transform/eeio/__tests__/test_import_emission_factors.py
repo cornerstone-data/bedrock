@@ -23,6 +23,7 @@ from bedrock.transform.eeio.import_emission_factors import (
     ImportEmissionFactorError,
     accepted_snapshot_keys,
     build_import_emission_factors,
+    build_import_shares,
     build_us_final_demand,
     build_us_matrices,
     check_footprint_against_reference,
@@ -524,6 +525,54 @@ def local_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
+def _shares() -> pd.DataFrame:
+    rows = [
+        ('221100', 'CAN', 'intermediate', 60.0, 0.6),
+        ('221100', 'MEX', 'intermediate', 40.0, 0.4),
+        ('221100', 'CAN', 'final', 5.0, 1.0),
+        ('221100', 'CAN', 'total', 65.0, 0.65),
+        ('221100', 'MEX', 'total', 35.0, 0.35),
+    ]
+    return pd.DataFrame(
+        [
+            {
+                'Sector': s,
+                'Country': c,
+                'Use': u,
+                'Year': YEAR,
+                'ImportValue': v,
+                'CountryShare': sh,
+            }
+            for s, c, u, v, sh in rows
+        ]
+    )
+
+
+def test_import_shares_are_checked_and_sorted() -> None:
+    out = build_import_shares(_shares().iloc[::-1], year=YEAR, like=B)
+    assert out[['Use', 'Country']].iloc[0].tolist() == ['final', 'CAN']
+    assert len(out) == 5
+
+
+@pytest.mark.parametrize(
+    'change, message',
+    [
+        (lambda t: t.assign(Year=YEAR - 1), 'Year'),
+        (lambda t: t.assign(Use='other'), 'Use'),
+        (lambda t: t.assign(Sector='999999'), 'outside the model'),
+        (lambda t: t.assign(CountryShare=0.5), 'do not sum to 1'),
+        (lambda t: t.assign(ImportValue=-1.0), 'negative'),
+        (lambda t: pd.concat([t, t.iloc[:1]]), 'repeat'),
+        (lambda t: t.drop(columns='Country'), 'missing columns'),
+    ],
+)
+def test_import_shares_problems_raise(
+    change: ta.Callable[[pd.DataFrame], pd.DataFrame], message: str
+) -> None:
+    with pytest.raises(ImportEmissionFactorError, match=message):
+        build_import_shares(change(_shares()), year=YEAR, like=B)
+
+
 def _write_files(folder: Path) -> pd.DataFrame:
     tag = f'{YEAR}_abc1234'
     table = _table()
@@ -540,6 +589,7 @@ def _write_files(folder: Path) -> pd.DataFrame:
     table.to_csv(
         folder / f'US_import_emission_factors_reference_{tag}.csv', index=False
     )
+    _shares().to_csv(folder / f'US_import_shares_{tag}.csv', index=False)
     return table
 
 
@@ -553,10 +603,13 @@ def test_load_files(local_files: Path) -> None:
     for key, frame in _ceda_final_demand().items():
         pd.testing.assert_frame_equal(files.final_demand[key], frame)
     assert files.reference['Sector'].tolist() == table['Sector'].tolist()
+    # All-digit codes stay text.
+    assert files.import_shares['Sector'].tolist() == _shares()['Sector'].tolist()
 
 
 @pytest.mark.parametrize(
-    'missing', ['US_domestic_A', 'US_y_nab', 'reference', 'metadata']
+    'missing',
+    ['US_domestic_A', 'US_y_nab', 'US_import_shares', 'reference', 'metadata'],
 )
 def test_missing_file_raises(local_files: Path, missing: str) -> None:
     _write_files(local_files)
