@@ -325,3 +325,9 @@ def test_cover_label_missing_from_template_raises(tmp_path: Path) -> None:
     book.active.title = 'Cover'
     with pytest.raises(ValueError, match='Dataset'):
         writer._fill_cover(book['Cover'], {'Dataset': 'US Matrices 2024'})
+
+
+def test_final_demand_names_follow_the_notation() -> None:
+    names = {obj.name for obj in release_objects()}
+    assert {'ydom', 'yimp', 'ynab', 'exports'} <= names
+    assert not {'y_c_dom', 'y_c_imp', 'y_nab'} & names

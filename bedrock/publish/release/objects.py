@@ -164,7 +164,7 @@ def _n_margin() -> pd.DataFrame:
 
 
 def _q() -> pd.Series:
-    """``Ldom y_nab``: ceda's y_nab is ``q - Adom q``, so this gives back q."""
+    """``Ldom ynab``: ceda's y_nab is ``q - Adom q``, so this gives back q."""
     Ldom = _Ldom()
     q = Ldom @ _final_demand().y_nab.reindex(Ldom.columns).fillna(0.0)
     q.name = 'q'
@@ -452,44 +452,44 @@ def release_objects() -> list[ReleaseObject]:
             '',
             USD,
             PRODUCER,
-            'q = Ldom y_nab',
+            'q = Ldom ynab',
             BOTH,
             'Output of each commodity by US producers.',
             _q,
         ),
         ReleaseObject(
-            'y_c_dom',
+            'ydom',
             'Final consumption from US producers',
             C,
             '',
             USD,
             PRODUCER,
-            'y_c_dom',
+            'ydom',
             CEDA,
             'Households, investment and government buying from US producers. No '
             'exports.',
             lambda: _final_demand().y_c_d,
         ),
         ReleaseObject(
-            'y_c_imp',
+            'yimp',
             'Final consumption from imports',
             C,
             '',
             USD,
             PORT,
-            'y_c_imp',
+            'yimp',
             CEDA,
             'Households, investment and government buying imports.',
             lambda: _final_demand().y_c_m,
         ),
         ReleaseObject(
-            'y_nab',
+            'ynab',
             'Final demand on US producers',
             C,
             '',
             USD,
             PRODUCER,
-            'y_nab = y_c_dom + exports',
+            'ynab = ydom + exports',
             CEDA,
             'Final consumption from US producers plus exports.',
             lambda: _final_demand().y_nab,
@@ -501,7 +501,7 @@ def release_objects() -> list[ReleaseObject]:
             '',
             USD,
             PRODUCER,
-            'exports = y_nab - y_c_dom',
+            'exports = ynab - ydom',
             CEDA,
             'Exports of each commodity, as balanced in the multi-regional model.',
             _exports,
