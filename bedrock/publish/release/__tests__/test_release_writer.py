@@ -174,8 +174,8 @@ def test_write_release(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         'Doe, J. (2026). US Matrices. Version 1.0-2026. Cornerstone '
         'Sustainability Data Initiative. http://doi.org/10.0/test'
     )
-    for row in (11, 12):  # DOI and the citation link to the DOI
-        assert book['Cover'].cell(row, 3).hyperlink.target == cover['DOI']
+    assert book['Cover'].cell(11, 3).hyperlink.target == cover['DOI']
+    assert book['Cover'].cell(12, 3).hyperlink is None  # the citation is plain text
     assert cover['Date'] == datetime.datetime(2026, 12, 15)
     assert cover['Publisher'] == 'Cornerstone Sustainability Data Initiative'
     assert len(book['Cover']._images) == 1  # the template's logo is kept

@@ -370,8 +370,8 @@ def cover_fields(release: Release, cover: Cover) -> dict[str, ta.Any]:
     }
 
 
-#: Cover fields whose cell links to the DOI.
-_DOI_LINKED = ('DOI', 'Recommended Citation')
+#: Cover fields whose cell links to the DOI. The citation is plain text.
+_DOI_LINKED = ('DOI',)
 
 
 def _fill_cover(ws: Worksheet, fields: dict[str, ta.Any]) -> None:
