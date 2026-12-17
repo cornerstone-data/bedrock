@@ -183,6 +183,7 @@ def test_write_release(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert book['n']['B1'].value == 'Total GHGs'
     # Codes are text, in Text format, and Excel is told not to flag them.
     assert book['M']['B1'].value == '211000'
+    assert book['M']['A1'].value == 'gas'  # not the FBS name 'Flowable'
     assert book['M']['B1'].number_format == '@'
     assert book['n']['A2'].number_format == '@'
     with zipfile.ZipFile(paths['xlsx']) as z:
@@ -351,6 +352,38 @@ def test_q_and_E_come_from_ceda_matrices(monkeypatch: pytest.MonkeyPatch) -> Non
     )
     E = release_objects_module._E(CEDA)
     assert list(E.loc['CO2']) == pytest.approx([30.0, 80.0])
+
+
+def test_small_negatives_become_zero_and_large_ones_raise() -> None:
+    A = pd.DataFrame([[0.1, -5e-7], [0.0, 0.3]], index=SECTORS, columns=SECTORS)
+    out = release_objects_module.zero_small_negatives(A, 1e-6, 'Adom')
+    assert out.to_numpy().tolist() == [[0.1, 0.0], [0.0, 0.3]]
+    assert A.iloc[0, 1] == -5e-7  # the input is not changed
+    with pytest.raises(ValueError, match='Adom has negatives below'):
+        release_objects_module.zero_small_negatives(A, 1e-7, 'Adom')
+
+
+def test_ynab_and_exports_drop_rounding_negatives(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    y = type(
+        'Y',
+        (),
+        {
+            'y_nab': pd.Series([10.0, -0.0002], index=SECTORS),
+            'y_c_d': pd.Series([10.0003, 0.0], index=SECTORS),
+        },
+    )()
+    monkeypatch.setattr(release_objects_module, '_final_demand', lambda _b: y)
+    assert release_objects_module._ynab(CEDA).tolist() == [10.0, 0.0]
+    assert release_objects_module._exports(CEDA).tolist() == [0.0, 0.0]
+
+
+def test_M_within_tolerance_of_ceda_or_raises() -> None:
+    check = release_objects_module.check_close_to_ceda
+    check(M * (1 + 5e-6), M, 'M')
+    with pytest.raises(ValueError, match='M differs from ceda'):
+        check(M * (1 + 5e-5), M, 'M')
 
 
 def test_drop_commodities_takes_zero_rows_and_columns_out() -> None:

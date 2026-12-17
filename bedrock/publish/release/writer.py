@@ -648,6 +648,9 @@ def _write_workbook(
                 )
                 _codes_as_text(writer.sheets[obj.name], False, True)
                 continue
+            if obj.rows == GAS:
+                # The gas rows carry the FBS name 'Flowable'; label them as gases.
+                value = value.rename_axis(index=GAS)
             if isinstance(value, pd.Series):
                 value.rename(obj.name).to_frame().to_excel(
                     writer, sheet_name=obj.name, freeze_panes=(1, 1)
