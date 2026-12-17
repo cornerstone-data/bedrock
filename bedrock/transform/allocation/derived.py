@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 import logging
 
 import pandas as pd
@@ -398,7 +399,7 @@ def load_E_from_flowsa() -> pd.DataFrame:
     ``getFlowBySector`` can hit those sources and fail.
     """
     usa = get_usa_config()
-    E_usa = _load_E_by_gas_and_sector()
+    E_usa = _load_E_by_gas_and_sector().copy()
 
     # Collapse across sectors (already in Cornerstone schema from
     # map_fbs_sectors_to_model_schema).
@@ -428,17 +429,34 @@ def load_household_direct_emissions() -> pd.Series[float]:
 
     The ``F01000`` column of the same GHG FBS as ``load_E_from_flowsa``, which
     leaves it out of industry E. Zero for any gas households don't emit.
+
+    Raises if any other final demand column carries emissions: industry E
+    leaves out every ``F*`` column, so those would be in neither.
     """
     E_usa = _load_E_by_gas_and_sector()
     if HOUSEHOLD_SECTOR not in E_usa.columns:
         raise ValueError(f'the GHG FBS has no {HOUSEHOLD_SECTOR} emissions')
+    other = [c for c in E_usa.columns if c.startswith('F') and c != HOUSEHOLD_SECTOR]
+    lost = E_usa[other].sum(axis=0)
+    lost = lost[lost != 0]
+    if not lost.empty:
+        raise ValueError(
+            f'the GHG FBS has emissions on final demand columns other than '
+            f'{HOUSEHOLD_SECTOR}, which no part of the model reads: '
+            f'{ {k: round(v / 1e9, 2) for k, v in lost.items()} } Mt CO2e'
+        )
     e_h = E_usa[HOUSEHOLD_SECTOR].astype(float)
     e_h.name = HOUSEHOLD_SECTOR
     return e_h
 
 
+@functools.cache
 def _load_E_by_gas_and_sector() -> pd.DataFrame:
-    """The GHG FBS as kg CO2e, gas x model sector, final demand columns kept."""
+    """The GHG FBS as kg CO2e, gas x model sector, final demand columns kept.
+
+    Cached: industry E and household emissions both read it. Callers copy it
+    before changing it.
+    """
     fbs = _load_cornerstone_ghg_fbs_from_gcs(
         base_name=_select_cornerstone_ghg_fbs_base_name()
     )
