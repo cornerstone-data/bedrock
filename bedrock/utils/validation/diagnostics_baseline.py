@@ -46,6 +46,7 @@ NAMED_BASELINES: dict[str, str] = {
     'v1.0.0-pre-bad59cf': releases.v1_0_0_pre_bad59cf,
     'v1.0.0-pre-c7000c3': releases.v1_0_0_pre_c7000c3,
     'v1.0.0-pre-import-valuation': releases.v1_0_0_pre_import_valuation,
+    'v1.0.0-pre-es-bake-in': releases.v1_0_0_pre_es_bake_in,
 }
 
 
