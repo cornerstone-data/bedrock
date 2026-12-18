@@ -29,7 +29,11 @@ def test_each_flowable_has_its_gas_and_gwp(monkeypatch: pytest.MonkeyPatch) -> N
 
 def test_e_uses_the_same_gwps(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ad, '_load_ghg_fbs_by_flowable', lambda: FBS.copy())
-    E = ad._load_E_by_gas_and_sector()
-    assert E.loc['CH4', '1111A0'] == pytest.approx(29.8 + 27.0)
-    assert E.loc['HFCs', '1111A0'] == pytest.approx(1530 + 5.0)
-    assert E.loc['CO2', '1111A0'] == pytest.approx(10.0)
+    ad._load_E_by_gas_and_sector_for_config.cache_clear()
+    try:
+        E = ad._load_E_by_gas_and_sector()
+        assert E.loc['CH4', '1111A0'] == pytest.approx(29.8 + 27.0)
+        assert E.loc['HFCs', '1111A0'] == pytest.approx(1530 + 5.0)
+        assert E.loc['CO2', '1111A0'] == pytest.approx(10.0)
+    finally:
+        ad._load_E_by_gas_and_sector_for_config.cache_clear()

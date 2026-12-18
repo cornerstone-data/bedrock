@@ -455,14 +455,29 @@ def derive_consumption_footprint_usa(year: int, version: str) -> pd.Series[float
     return footprint
 
 
-@functools.cache
 def derive_household_direct_emissions_usa() -> pd.Series[float]:
     """US households' direct emissions by gas, kg CO2e (``h_h``, equation 6).
 
     From the ``F01000`` column of the GHG FBS, with the gas rows of ``B``
     (:data:`GHG`, in ``B``'s alphabetical order). Gases households don't emit
-    are zero; any other gas raises.
+    are zero; any other gas raises. Cached per USA config.
     """
+    from bedrock.utils.config.usa_config import get_usa_config  # noqa: PLC0415
+
+    return _derive_household_direct_emissions_usa_for_config(
+        get_usa_config().model_dump_json()
+    )
+
+
+@functools.cache
+def _derive_household_direct_emissions_usa_for_config(
+    config_json: str,
+) -> pd.Series[float]:
+    """``derive_household_direct_emissions_usa`` for ``config_json``.
+
+    ``config_json`` is only the cache key; the loader reads the live config.
+    """
+    del config_json
     from bedrock.transform.allocation.derived import (  # noqa: PLC0415
         load_household_direct_emissions,
     )

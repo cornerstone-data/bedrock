@@ -11,12 +11,16 @@ from bedrock.extract.iot.io_2017 import (
     load_2017_margins_before_redef_usa,
 )
 from bedrock.publish.model_objects import clear_publish_caches
+from bedrock.transform.allocation.derived import (
+    _load_E_by_gas_and_sector_for_config,
+)
 from bedrock.transform.allocation.emissions_source_E import (
     _tagged_export_fbs,
     derive_E_usa_emissions_sources,
     derive_E_usa_es_long,
 )
 from bedrock.transform.eeio.derived import (
+    _derive_household_direct_emissions_usa_for_config,
     derive_Aq_usa,
     derive_B_usa,
     derive_C_usa,
@@ -100,6 +104,8 @@ UPSTREAM_CACHED_DERIVES: list[Callable[..., object]] = [
     derive_D_usa,
     derive_Aq_usa,
     derive_y_for_national_accounting_balance_usa,
+    _derive_household_direct_emissions_usa_for_config,
+    _load_E_by_gas_and_sector_for_config,
     _tagged_export_fbs,
     derive_E_usa_emissions_sources,
     derive_E_usa_es_long,
