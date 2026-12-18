@@ -176,9 +176,8 @@ def _M(b: CedaBuild) -> pd.DataFrame:
     negatives were set to 0.
     """
     from bedrock.transform.eeio.derived import derive_M_with_imports_usa
-    from bedrock.transform.eeio.footprint import compute_M_with_imports
 
-    M = compute_M_with_imports(B=_B(b), M_m=_Mimp(b), A_m=_Aimp(b), A_d=_Adom(b))
+    M = compute_M_with_imports_from(_B(b), b)
     check_close_to_ceda(M, derive_M_with_imports_usa(b.year, b.version), 'M')
     return M
 
@@ -280,9 +279,8 @@ def _B_without_international(b: CedaBuild) -> pd.DataFrame:
     if B_usa.isna().to_numpy().any():
         raise ValueError("B_USA does not cover ceda's B")
     added = B - B_usa
-    outside = added.drop(
-        index='CO2', columns=list(INTERNATIONAL_TRANSPORT), errors='ignore'
-    )
+    outside = added.copy()
+    outside.loc['CO2', list(INTERNATIONAL_TRANSPORT)] = 0.0
     if (outside.abs().to_numpy() > 1e-12).any() or (added.to_numpy() < -1e-12).any():
         raise ValueError(
             "ceda's B differs from B_USA outside the international CO2 of "
@@ -701,8 +699,8 @@ def release_objects() -> list[ReleaseObject]:
             'of a commodity bought at producer price, including emissions abroad '
             'in the margin services\' supply chains. n_dm is n without US '
             'operators\' international air and water CO2, which serves no '
-            'domestic margin. phi n_margin gives the margin emission factor per '
-            'purchaser dollar. For electricity (221100) it is the emissions of '
+            'domestic margin. n_margin diag(phi) gives the margin emission factor '
+            'per purchaser dollar. For electricity (221100) it is the emissions of '
             'delivery (42ELEC).',
             _n_margin,
         ),

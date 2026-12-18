@@ -420,9 +420,14 @@ def test_n_margin_leaves_out_international_transport_co2(
     # Air's margin factor uses B_USA: 0.6 kg/$, not 0.8, times 0.1.
     assert m._n_margin(CEDA).to_numpy()[0].tolist() == pytest.approx([0.0, 0.06])
     assert m._phi(CEDA).tolist() == pytest.approx([1.0, 1 / 1.1])
-    B.iloc[1, 1] = 0.3  # any other difference from B_USA
-    with pytest.raises(ValueError, match='international CO2'):
-        m._n_margin(CEDA)
+    # Any other difference from B_USA raises: CO2 of another commodity, another
+    # gas of air, or neither.
+    for cell in [('CO2', '484000'), ('CH4', '481000'), ('CH4', '484000')]:
+        changed = B.copy()
+        changed.loc[cell] += 0.3
+        monkeypatch.setattr(m, '_B', lambda _b, changed=changed: changed)
+        with pytest.raises(ValueError, match='international CO2'):
+            m._n_margin(CEDA)
 
 
 def test_drop_commodities_takes_zero_rows_and_columns_out() -> None:
