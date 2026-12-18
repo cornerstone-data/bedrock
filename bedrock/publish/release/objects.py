@@ -475,7 +475,7 @@ def release_objects() -> list[ReleaseObject]:
         ),
         ReleaseObject(
             'B',
-            'Direct emissions by gas',
+            'Direct emissions intensity by gas',
             GAS,
             C,
             KG_PER_USD,
@@ -491,7 +491,7 @@ def release_objects() -> list[ReleaseObject]:
         ),
         ReleaseObject(
             'Mdom',
-            'Domestic direct + indirect emissions by gas',
+            'Domestic direct + indirect emissions intensity by gas',
             GAS,
             C,
             KG_PER_USD,
@@ -504,7 +504,7 @@ def release_objects() -> list[ReleaseObject]:
         ),
         ReleaseObject(
             'M',
-            'Direct + indirect emissions by gas',
+            'Direct + indirect emissions intensity by gas',
             GAS,
             C,
             KG_PER_USD,
@@ -517,7 +517,7 @@ def release_objects() -> list[ReleaseObject]:
         ),
         ReleaseObject(
             'Mimp',
-            'Import emission factors by gas, industry use',
+            'Import emissions intensity by gas, industry use',
             GAS,
             C,
             KG_PER_USD,
@@ -528,13 +528,13 @@ def release_objects() -> list[ReleaseObject]:
             'Emissions abroad per dollar of each commodity imported for use by US '
             'industries. w_cj is country c\'s share of US industries\' imports of '
             'j and M_mrio[:, (c, j)] is total emissions per dollar of j made in c. '
-            'The last term moves the factor from the exporter\'s price to US port '
+            'The last term moves the value from the exporter\'s price to US port '
             'value. A commodity imported only by final users takes Mimp_fd.',
             _Mimp,
         ),
         ReleaseObject(
             'Mimp_fd',
-            'Import emission factors by gas, final use',
+            'Import emissions intensity by gas, final use',
             GAS,
             C,
             KG_PER_USD,
@@ -550,7 +550,7 @@ def release_objects() -> list[ReleaseObject]:
         # --- totals by indicator ---
         ReleaseObject(
             'd',
-            'Direct emissions, total GHGs',
+            'Direct emissions intensity, total GHGs',
             INDICATOR,
             C,
             KG_PER_USD,
@@ -562,7 +562,7 @@ def release_objects() -> list[ReleaseObject]:
         ),
         ReleaseObject(
             'ndom',
-            'Domestic direct + indirect emissions, total GHGs',
+            'Domestic direct + indirect emissions intensity, total GHGs',
             INDICATOR,
             C,
             KG_PER_USD,
@@ -574,7 +574,7 @@ def release_objects() -> list[ReleaseObject]:
         ),
         ReleaseObject(
             'n',
-            'Direct + indirect emissions, total GHGs',
+            'Direct + indirect emissions intensity, total GHGs',
             INDICATOR,
             C,
             KG_PER_USD,
@@ -586,7 +586,7 @@ def release_objects() -> list[ReleaseObject]:
         ),
         ReleaseObject(
             'nimp',
-            'Import emission factors, industry use, total GHGs',
+            'Import emissions intensity, industry use, total GHGs',
             INDICATOR,
             C,
             KG_PER_USD,
@@ -598,7 +598,7 @@ def release_objects() -> list[ReleaseObject]:
         ),
         ReleaseObject(
             'nimp_fd',
-            'Import emission factors, final use, total GHGs',
+            'Import emissions intensity, final use, total GHGs',
             INDICATOR,
             C,
             KG_PER_USD,
@@ -688,7 +688,7 @@ def release_objects() -> list[ReleaseObject]:
         # --- margins ---
         ReleaseObject(
             'n_margin',
-            'Margin direct + indirect emissions, total GHGs',
+            'Margin direct + indirect emissions intensity, total GHGs',
             INDICATOR,
             C,
             KG_PER_USD,
@@ -699,7 +699,7 @@ def release_objects() -> list[ReleaseObject]:
             'of a commodity bought at producer price, including emissions abroad '
             'in the margin services\' supply chains. n_dm is n without US '
             'operators\' international air and water CO2, which serves no '
-            'domestic margin. n_margin diag(phi) gives the margin emission factor '
+            'domestic margin. n_margin diag(phi) gives the margin emissions '
             'per purchaser dollar. For electricity (221100) it is the emissions of '
             'delivery (42ELEC).',
             _n_margin,
@@ -714,7 +714,7 @@ def release_objects() -> list[ReleaseObject]:
             'phi[j] = 1 / (1 + sum over i of A_margin[i, j])',
             BEDROCK,
             'Producer value per dollar of each commodity at purchaser price. '
-            'Multiplying a factor per producer dollar by phi gives it per '
+            'Multiplying an intensity per producer dollar by phi gives it per '
             'purchaser dollar.',
             _phi,
         ),
