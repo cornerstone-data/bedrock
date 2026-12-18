@@ -422,9 +422,10 @@ def test_n_margin_leaves_out_international_transport_co2(
     assert m._phi(CEDA).tolist() == pytest.approx([1.0, 1 / 1.1])
     # Any other difference from B_USA raises: CO2 of another commodity, another
     # gas of air, or neither.
-    for cell in [('CO2', '484000'), ('CH4', '481000'), ('CH4', '484000')]:
-        changed = B.copy()
-        changed.loc[cell] += 0.3
+    for row, col in [('CO2', '484000'), ('CH4', '481000'), ('CH4', '484000')]:
+        bumped = B.to_numpy().copy()
+        bumped[B.index.get_loc(row), B.columns.get_loc(col)] += 0.3
+        changed = pd.DataFrame(bumped, index=B.index, columns=B.columns)
         monkeypatch.setattr(m, '_B', lambda _b, changed=changed: changed)
         with pytest.raises(ValueError, match='international CO2'):
             m._n_margin(CEDA)
