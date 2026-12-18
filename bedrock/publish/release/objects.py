@@ -475,7 +475,7 @@ def release_objects() -> list[ReleaseObject]:
         ),
         ReleaseObject(
             'B',
-            'Direct emissions by gas',
+            'Direct emissions intensity by gas',
             GAS,
             C,
             KG_PER_USD,
@@ -491,7 +491,7 @@ def release_objects() -> list[ReleaseObject]:
         ),
         ReleaseObject(
             'Mdom',
-            'Domestic direct + indirect emissions by gas',
+            'Domestic direct + indirect emissions intensity by gas',
             GAS,
             C,
             KG_PER_USD,
@@ -504,7 +504,7 @@ def release_objects() -> list[ReleaseObject]:
         ),
         ReleaseObject(
             'M',
-            'Direct + indirect emissions by gas',
+            'Direct + indirect emissions intensity by gas',
             GAS,
             C,
             KG_PER_USD,
@@ -517,7 +517,7 @@ def release_objects() -> list[ReleaseObject]:
         ),
         ReleaseObject(
             'Mimp',
-            'Import emission factors by gas, industry use',
+            'Import emissions intensity by gas, industry use',
             GAS,
             C,
             KG_PER_USD,
@@ -534,7 +534,7 @@ def release_objects() -> list[ReleaseObject]:
         ),
         ReleaseObject(
             'Mimp_fd',
-            'Import emission factors by gas, final use',
+            'Import emissions intensity by gas, final use',
             GAS,
             C,
             KG_PER_USD,
@@ -550,7 +550,7 @@ def release_objects() -> list[ReleaseObject]:
         # --- totals by indicator ---
         ReleaseObject(
             'd',
-            'Direct emissions, total GHGs',
+            'Direct emissions intensity, total GHGs',
             INDICATOR,
             C,
             KG_PER_USD,
@@ -562,7 +562,7 @@ def release_objects() -> list[ReleaseObject]:
         ),
         ReleaseObject(
             'ndom',
-            'Domestic direct + indirect emissions, total GHGs',
+            'Domestic direct + indirect emissions intensity, total GHGs',
             INDICATOR,
             C,
             KG_PER_USD,
@@ -574,7 +574,7 @@ def release_objects() -> list[ReleaseObject]:
         ),
         ReleaseObject(
             'n',
-            'Direct + indirect emissions, total GHGs',
+            'Direct + indirect emissions intensity, total GHGs',
             INDICATOR,
             C,
             KG_PER_USD,
@@ -586,7 +586,7 @@ def release_objects() -> list[ReleaseObject]:
         ),
         ReleaseObject(
             'nimp',
-            'Import emission factors, industry use, total GHGs',
+            'Import emissions intensity, industry use, total GHGs',
             INDICATOR,
             C,
             KG_PER_USD,
@@ -598,7 +598,7 @@ def release_objects() -> list[ReleaseObject]:
         ),
         ReleaseObject(
             'nimp_fd',
-            'Import emission factors, final use, total GHGs',
+            'Import emissions intensity, final use, total GHGs',
             INDICATOR,
             C,
             KG_PER_USD,
@@ -688,7 +688,7 @@ def release_objects() -> list[ReleaseObject]:
         # --- margins ---
         ReleaseObject(
             'n_margin',
-            'Margin direct + indirect emissions, total GHGs',
+            'Margin direct + indirect emissions intensity, total GHGs',
             INDICATOR,
             C,
             KG_PER_USD,
