@@ -386,6 +386,51 @@ def test_M_within_tolerance_of_ceda_or_raises() -> None:
         check(M * (1 + 5e-5), M, 'M')
 
 
+def test_a_use_without_imports_takes_the_other_uses_factor() -> None:
+    industry = pd.DataFrame([[1.0, 2.0]], index=['CO2'], columns=SECTORS)
+    final = pd.DataFrame([[1.5, 9.0]], index=['CO2'], columns=SECTORS)
+    imported = pd.Series([True, False], index=SECTORS)
+    other_imported = pd.Series([True, True], index=SECTORS)
+    out = release_objects_module.with_other_use(
+        industry, final, imported, other_imported
+    )
+    assert out.to_numpy()[0].tolist() == [1.0, 9.0]
+    assert industry.to_numpy()[0].tolist() == [1.0, 2.0]  # the input is not changed
+    neither = pd.Series([False, False], index=SECTORS)
+    out = release_objects_module.with_other_use(industry, final, neither, neither)
+    assert out.to_numpy()[0].tolist() == [1.0, 2.0]  # no imports at all: kept
+
+
+def test_n_margin_leaves_out_international_transport_co2(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    codes = pd.Index(['481000', '484000'], name='sector')
+    B_usa = pd.DataFrame([[0.5, 1.0], [0.1, 0.0]], index=['CO2', 'CH4'], columns=codes)
+    B = B_usa.copy()
+    B.iloc[0, 0] = 0.7  # ceda adds 0.2 of international CO2 to air
+    zero = pd.DataFrame(0.0, index=codes, columns=codes)
+    m = release_objects_module
+    monkeypatch.setattr(m, '_B', lambda _b: B)
+    monkeypatch.setattr(eeio_derived, 'derive_ceda_B_usa', lambda *_: B_usa)
+    monkeypatch.setattr(m, '_Adom', lambda _b: zero)
+    monkeypatch.setattr(m, '_Aimp', lambda _b: zero)
+    monkeypatch.setattr(m, '_Mimp', lambda _b: B * 0.0)
+    A_margin = pd.DataFrame([[0.0, 0.1], [0.0, 0.0]], index=codes, columns=codes)
+    monkeypatch.setattr(m, '_A_margin', lambda _b: A_margin)
+    # Air's margin factor uses B_USA: 0.6 kg/$, not 0.8, times 0.1.
+    assert m._n_margin(CEDA).to_numpy()[0].tolist() == pytest.approx([0.0, 0.06])
+    assert m._phi(CEDA).tolist() == pytest.approx([1.0, 1 / 1.1])
+    # Any other difference from B_USA raises: CO2 of another commodity, another
+    # gas of air, or neither.
+    for row, col in [('CO2', '484000'), ('CH4', '481000'), ('CH4', '484000')]:
+        bumped = B.to_numpy().copy()
+        bumped[B.index.get_loc(row), B.columns.get_loc(col)] += 0.3
+        changed = pd.DataFrame(bumped, index=B.index, columns=B.columns)
+        monkeypatch.setattr(m, '_B', lambda _b, changed=changed: changed)
+        with pytest.raises(ValueError, match='international CO2'):
+            m._n_margin(CEDA)
+
+
 def test_drop_commodities_takes_zero_rows_and_columns_out() -> None:
     codes = pd.Index(['211000', '4200ID'], name='sector')
     A = pd.DataFrame([[0.1, 0.0], [0.0, 0.0]], index=codes, columns=codes)
@@ -398,12 +443,14 @@ def test_drop_commodities_takes_zero_rows_and_columns_out() -> None:
             'A': A,
             'L': L,
             'q': pd.Series([5.0, 0.0], index=codes),
+            'phi': pd.Series([0.9, 1.0], index=codes),
             'import_shares': shares,
         }
     )
     assert list(ta.cast(pd.DataFrame, out['A']).columns) == ['211000']
     assert list(ta.cast(pd.DataFrame, out['L']).index) == ['211000']
     assert list(out['q'].index) == ['211000']
+    assert list(out['phi'].index) == ['211000']
     assert len(out['import_shares']) == 1
 
 
@@ -412,6 +459,8 @@ def test_drop_commodities_refuses_nonzero_values() -> None:
     A = pd.DataFrame([[0.1, 0.0], [0.2, 0.0]], index=codes, columns=codes)
     with pytest.raises(ValueError, match='A has nonzero'):
         writer.drop_commodities({'A': A})
+    with pytest.raises(ValueError, match='phi has nonzero'):  # it pays a margin
+        writer.drop_commodities({'phi': pd.Series([1.0, 0.9], index=codes)})
 
 
 def test_cover_label_missing_from_template_raises(tmp_path: Path) -> None:

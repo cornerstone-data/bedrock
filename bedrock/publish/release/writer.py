@@ -230,7 +230,8 @@ def drop_commodities(
     """Take ``codes`` out of every row and column; raise if any value is not 0.
 
     L and Ldom have 1 on the diagonal for a commodity with a zero row and
-    column in A; dropping it leaves the rest of them unchanged.
+    column in A; dropping it leaves the rest of them unchanged. phi is 1 for
+    a commodity that pays no margin.
     """
     drop = list(codes)
     out: dict[str, pd.DataFrame | pd.Series] = {}
@@ -241,7 +242,10 @@ def drop_commodities(
             nonzero = bool((shares.loc[dropped, 'CountryShare'] != 0).any())
             out[name] = shares.loc[~dropped].reset_index(drop=True)
         elif isinstance(value, pd.Series):
-            nonzero = bool((value.reindex(value.index.intersection(drop)) != 0).any())
+            # phi is 1 for a commodity that pays no margin, as the dropped ones.
+            empty = 1.0 if name == 'phi' else 0.0
+            dropped_values = value.reindex(value.index.intersection(drop))
+            nonzero = bool((dropped_values != empty).any())
             out[name] = value.drop(drop, errors='ignore')
         else:
             rest = value.copy()
