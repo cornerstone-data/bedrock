@@ -310,6 +310,14 @@ def derive_ceda_A_margin_usa(year: int, version: str) -> pd.DataFrame:
     return _ceda_snapshot('A_margin', year, version)
 
 
+def derive_ceda_B_usa(year: int, version: str) -> pd.DataFrame:
+    """``B_USA`` from the snapshot ceda's files were built on.
+
+    ceda's US ``B`` is this plus US operators' international air and water CO2.
+    """
+    return _ceda_snapshot('B_USA', year, version)
+
+
 @functools.cache
 def derive_ceda_us_matrices_usa(year: int, version: str) -> CedaUSMatrices:
     """ceda's US ``A_imp``, ``A_dom`` and ``B`` (#1365).

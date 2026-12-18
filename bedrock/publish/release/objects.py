@@ -46,6 +46,8 @@ NEGATIVE_COEFFICIENT_FLOOR = 1e-6
 NEGATIVE_DOLLAR_FLOOR = 1.0
 #: How far each cell of M may move from ceda's M once those are set to 0.
 M_AGAINST_CEDA_RTOL = 1e-5
+#: Air and water transport: ceda adds US operators' international CO2 to them.
+INTERNATIONAL_TRANSPORT: tuple[str, ...] = ('481000', '483000')
 
 BEDROCK = 'bedrock'
 CEDA = 'ceda'
@@ -200,15 +202,59 @@ def check_close_to_ceda(
         )
 
 
+def _ceda_import_factors(b: CedaBuild) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """ceda's ``M_m`` (industry use) and ``M_m_fd`` (final use)."""
+    factors = _factors(b)
+    if factors.M_m_fd is None:
+        raise ValueError('the release needs ceda final-use import factors')
+    return ta.cast(pd.DataFrame, factors.M_m), ta.cast(pd.DataFrame, factors.M_m_fd)
+
+
+def _imported_for(b: CedaBuild) -> tuple[pd.Series, pd.Series]:
+    """Which commodities US industries import (a non-zero row of ``Aimp``) and
+    which US final users import (non-zero ``yimp``)."""
+    Aimp = _Aimp(b)
+    industry = (Aimp.abs().sum(axis=1) > 0).astype(bool)
+    final = (_final_demand(b).y_c_m.reindex(Aimp.index).fillna(0.0).abs() > 0).astype(
+        bool
+    )
+    return ta.cast(pd.Series, industry), ta.cast(pd.Series, final)
+
+
+def with_other_use(
+    factors: pd.DataFrame,
+    other: pd.DataFrame,
+    imported: pd.Series,
+    other_imported: pd.Series,
+) -> pd.DataFrame:
+    """``factors``, with the ``other`` use's factor for each commodity imported
+    only for the other use.
+
+    ceda weights a commodity with no imports for a use by an average country
+    mix. Its imports for the other use are the real mix, and the two factors
+    differ only in their weights, so this gives that commodity the other
+    factor. Results do not move: the replaced factor multiplies zero imports.
+    """
+    take = (
+        (~imported & other_imported).reindex(factors.columns).fillna(False).astype(bool)
+    )
+    out = factors.copy()
+    out.loc[:, take.to_numpy()] = other.reindex(
+        index=factors.index, columns=factors.columns
+    ).loc[:, take.to_numpy()]
+    return out
+
+
 def _Mimp(b: CedaBuild) -> pd.DataFrame:
-    return ta.cast(pd.DataFrame, _factors(b).M_m)
+    M_m, M_m_fd = _ceda_import_factors(b)
+    industry, final = _imported_for(b)
+    return with_other_use(M_m, M_m_fd, industry, final)
 
 
 def _Mimp_fd(b: CedaBuild) -> pd.DataFrame:
-    M_m_fd = _factors(b).M_m_fd
-    if M_m_fd is None:
-        raise ValueError('the release needs ceda final-use import factors')
-    return ta.cast(pd.DataFrame, M_m_fd)
+    M_m, M_m_fd = _ceda_import_factors(b)
+    industry, final = _imported_for(b)
+    return with_other_use(M_m_fd, M_m, final, industry)
 
 
 def _sum_gases(M: pd.DataFrame) -> pd.DataFrame:
@@ -219,15 +265,60 @@ def _sum_gases(M: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
+def _B_without_international(b: CedaBuild) -> pd.DataFrame:
+    """ceda's ``B`` less US operators' international air and water CO2.
+
+    That is bedrock's ``B_USA``, which ceda built on. Raises unless the two
+    differ only in those cells, by a non-negative amount.
+    """
+    from bedrock.transform.eeio.derived import derive_ceda_B_usa
+
+    B = _B(b)
+    B_usa = derive_ceda_B_usa(b.year, b.version).reindex(
+        index=B.index, columns=B.columns
+    )
+    if B_usa.isna().to_numpy().any():
+        raise ValueError("B_USA does not cover ceda's B")
+    added = B - B_usa
+    outside = added.drop(
+        index='CO2', columns=list(INTERNATIONAL_TRANSPORT), errors='ignore'
+    )
+    if (outside.abs().to_numpy() > 1e-12).any() or (added.to_numpy() < -1e-12).any():
+        raise ValueError(
+            "ceda's B differs from B_USA outside the international CO2 of "
+            f'{", ".join(INTERNATIONAL_TRANSPORT)}'
+        )
+    return B_usa
+
+
 def _n_margin(b: CedaBuild) -> pd.DataFrame:
-    """``n A_margin``: emissions of the margins on each commodity bought."""
-    n = _sum_gases(_M(b))
+    """``n_dm A_margin``: emissions of the margins on each commodity bought.
+
+    ``n_dm`` is ``n`` without US operators' international air and water CO2:
+    the margins are domestic, as in the published margin emission factors.
+    """
+    M_dm = compute_M_with_imports_from(_B_without_international(b), b)
+    n = _sum_gases(M_dm)
     A_margin = _A_margin(b).reindex(index=n.columns, columns=n.columns)
     if A_margin.isna().to_numpy().any():
         raise ValueError('A_margin does not cover the commodities of n')
     out = n @ A_margin
     out.columns.name = n.columns.name
     return out
+
+
+def compute_M_with_imports_from(B: pd.DataFrame, b: CedaBuild) -> pd.DataFrame:
+    """``(B + Mimp Aimp) Ldom`` with the release's import and domestic matrices."""
+    from bedrock.transform.eeio.footprint import compute_M_with_imports
+
+    return compute_M_with_imports(B=B, M_m=_Mimp(b), A_m=_Aimp(b), A_d=_Adom(b))
+
+
+def _phi(b: CedaBuild) -> pd.Series:
+    """Producer over purchaser value, ``1 / (1 + sum_i A_margin[i, j])``."""
+    phi = 1.0 / (1.0 + _A_margin(b).sum(axis=0))
+    phi.name = 'phi'
+    return phi
 
 
 def _ynab(b: CedaBuild) -> pd.Series:
@@ -440,7 +531,7 @@ def release_objects() -> list[ReleaseObject]:
             'industries. w_cj is country c\'s share of US industries\' imports of '
             'j and M_mrio[:, (c, j)] is total emissions per dollar of j made in c. '
             'The last term moves the factor from the exporter\'s price to US port '
-            'value.',
+            'value. A commodity imported only by final users takes Mimp_fd.',
             _Mimp,
         ),
         ReleaseObject(
@@ -455,7 +546,7 @@ def release_objects() -> list[ReleaseObject]:
             CEDA,
             'Emissions abroad per dollar of each commodity imported for final '
             'users. As Mimp, with w_fd,cj country c\'s share of US final users\' '
-            'imports of j.',
+            'imports of j. A commodity imported only by industries takes Mimp.',
             _Mimp_fd,
         ),
         # --- totals by indicator ---
@@ -604,12 +695,30 @@ def release_objects() -> list[ReleaseObject]:
             C,
             KG_PER_USD,
             PRODUCER,
-            'n_margin = n A_margin',
+            'n_margin = n_dm A_margin',
             BOTH,
-            'Emissions, in the US and abroad, of the trade and transport margins '
-            'on each dollar of a commodity bought at producer price. n + n_margin '
-            'gives emissions per producer dollar including the margins.',
+            'Emissions of the domestic trade and transport margins on each dollar '
+            'of a commodity bought at producer price, including emissions abroad '
+            'in the margin services\' supply chains. n_dm is n without US '
+            'operators\' international air and water CO2, which serves no '
+            'domestic margin. phi n_margin gives the margin emission factor per '
+            'purchaser dollar. For electricity (221100) it is the emissions of '
+            'delivery (42ELEC).',
             _n_margin,
+        ),
+        ReleaseObject(
+            'phi',
+            'Producer share of purchaser price',
+            C,
+            '',
+            USD_PER_USD,
+            'producer / purchaser',
+            'phi[j] = 1 / (1 + sum over i of A_margin[i, j])',
+            BEDROCK,
+            'Producer value per dollar of each commodity at purchaser price. '
+            'Multiplying a factor per producer dollar by phi gives it per '
+            'purchaser dollar.',
+            _phi,
         ),
         # --- import shares ---
         ReleaseObject(

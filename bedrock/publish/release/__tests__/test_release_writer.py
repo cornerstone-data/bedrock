@@ -386,6 +386,45 @@ def test_M_within_tolerance_of_ceda_or_raises() -> None:
         check(M * (1 + 5e-5), M, 'M')
 
 
+def test_a_use_without_imports_takes_the_other_uses_factor() -> None:
+    industry = pd.DataFrame([[1.0, 2.0]], index=['CO2'], columns=SECTORS)
+    final = pd.DataFrame([[1.5, 9.0]], index=['CO2'], columns=SECTORS)
+    imported = pd.Series([True, False], index=SECTORS)
+    other_imported = pd.Series([True, True], index=SECTORS)
+    out = release_objects_module.with_other_use(
+        industry, final, imported, other_imported
+    )
+    assert out.to_numpy()[0].tolist() == [1.0, 9.0]
+    assert industry.to_numpy()[0].tolist() == [1.0, 2.0]  # the input is not changed
+    neither = pd.Series([False, False], index=SECTORS)
+    out = release_objects_module.with_other_use(industry, final, neither, neither)
+    assert out.to_numpy()[0].tolist() == [1.0, 2.0]  # no imports at all: kept
+
+
+def test_n_margin_leaves_out_international_transport_co2(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    codes = pd.Index(['481000', '484000'], name='sector')
+    B_usa = pd.DataFrame([[0.5, 1.0], [0.1, 0.0]], index=['CO2', 'CH4'], columns=codes)
+    B = B_usa.copy()
+    B.iloc[0, 0] = 0.7  # ceda adds 0.2 of international CO2 to air
+    zero = pd.DataFrame(0.0, index=codes, columns=codes)
+    m = release_objects_module
+    monkeypatch.setattr(m, '_B', lambda _b: B)
+    monkeypatch.setattr(eeio_derived, 'derive_ceda_B_usa', lambda *_: B_usa)
+    monkeypatch.setattr(m, '_Adom', lambda _b: zero)
+    monkeypatch.setattr(m, '_Aimp', lambda _b: zero)
+    monkeypatch.setattr(m, '_Mimp', lambda _b: B * 0.0)
+    A_margin = pd.DataFrame([[0.0, 0.1], [0.0, 0.0]], index=codes, columns=codes)
+    monkeypatch.setattr(m, '_A_margin', lambda _b: A_margin)
+    # Air's margin factor uses B_USA: 0.6 kg/$, not 0.8, times 0.1.
+    assert m._n_margin(CEDA).to_numpy()[0].tolist() == pytest.approx([0.0, 0.06])
+    assert m._phi(CEDA).tolist() == pytest.approx([1.0, 1 / 1.1])
+    B.iloc[1, 1] = 0.3  # any other difference from B_USA
+    with pytest.raises(ValueError, match='international CO2'):
+        m._n_margin(CEDA)
+
+
 def test_drop_commodities_takes_zero_rows_and_columns_out() -> None:
     codes = pd.Index(['211000', '4200ID'], name='sector')
     A = pd.DataFrame([[0.1, 0.0], [0.0, 0.0]], index=codes, columns=codes)
