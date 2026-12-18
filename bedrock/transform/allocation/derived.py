@@ -533,13 +533,24 @@ def load_ghg_flowable_gwps() -> pd.DataFrame:
     )
 
 
-@functools.cache
 def _load_E_by_gas_and_sector() -> pd.DataFrame:
     """The GHG FBS as kg CO2e, gas x model sector, final demand columns kept.
 
-    Cached: industry E and household emissions both read it. Callers copy it
-    before changing it.
+    Cached per USA config: industry E and household emissions both read it.
+    The sector mapping depends on the config (electricity and waste
+    disaggregation, FBS choice), so a config switch must not reuse a result.
+    Callers copy it before changing it.
     """
+    return _load_E_by_gas_and_sector_for_config(get_usa_config().model_dump_json())
+
+
+@functools.cache
+def _load_E_by_gas_and_sector_for_config(config_json: str) -> pd.DataFrame:
+    """``_load_E_by_gas_and_sector`` for the config serialised as ``config_json``.
+
+    ``config_json`` is only the cache key; the loaders read the live config.
+    """
+    del config_json
     fbs = _load_ghg_fbs_by_flowable()
 
     # Convert values to CO2e
