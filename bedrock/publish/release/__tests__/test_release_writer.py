@@ -437,12 +437,14 @@ def test_drop_commodities_takes_zero_rows_and_columns_out() -> None:
             'A': A,
             'L': L,
             'q': pd.Series([5.0, 0.0], index=codes),
+            'phi': pd.Series([0.9, 1.0], index=codes),
             'import_shares': shares,
         }
     )
     assert list(ta.cast(pd.DataFrame, out['A']).columns) == ['211000']
     assert list(ta.cast(pd.DataFrame, out['L']).index) == ['211000']
     assert list(out['q'].index) == ['211000']
+    assert list(out['phi'].index) == ['211000']
     assert len(out['import_shares']) == 1
 
 
@@ -451,6 +453,8 @@ def test_drop_commodities_refuses_nonzero_values() -> None:
     A = pd.DataFrame([[0.1, 0.0], [0.2, 0.0]], index=codes, columns=codes)
     with pytest.raises(ValueError, match='A has nonzero'):
         writer.drop_commodities({'A': A})
+    with pytest.raises(ValueError, match='phi has nonzero'):  # it pays a margin
+        writer.drop_commodities({'phi': pd.Series([1.0, 0.9], index=codes)})
 
 
 def test_cover_label_missing_from_template_raises(tmp_path: Path) -> None:
