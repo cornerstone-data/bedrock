@@ -776,7 +776,8 @@ class USAConfig(BaseModel):
         '6386198c6ef331516636ae7af340d6cd540d761f',  # v1.0.0, before MUT/Energy/GHG v1.0.0_bad59cf
         'f7ffe6ffe08416c8d366ad0ad70e305be8426e96',  # v1.0.0, before MUT/Energy/GHG v1.0.0_c7000c3
         'ee5c8c834b2adc833f915414879cf262eecee0ce',  # v1.0.0, before import_duty / import_charges
-        '676acfc5f9ba902ce327bc2253fbf1570a7354a4',  # v1.0.0 (current .SNAPSHOT_KEY)
+        '676acfc5f9ba902ce327bc2253fbf1570a7354a4',  # v1.0.0, before the E_USA_ES bake-in
+        '01366126258e096a1712263c961ce49bbbf4d958',  # v1.0.0 (current .SNAPSHOT_KEY)
     ] = 'v0'
 
     @property

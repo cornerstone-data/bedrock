@@ -148,8 +148,17 @@ v1_0_0_pre_import_valuation = (
 
 # Output change: import duty (#1357) and import freight/insurance charges
 # (#1359) written into the USA snapshot as import_duty_USA /
-# import_charges_USA. Snapshot cut on #1359 merge commit 676acfc5.
-v1_0_0 = "676acfc5f9ba902ce327bc2253fbf1570a7354a4"  # config: 2026_usa_cornerstone_v1_0; matches .SNAPSHOT_KEY
+# import_charges_USA. Snapshot cut on #1359 merge commit 676acfc5. Its
+# E_USA_ES drops soil N2O, non-energy-use CO2 and general aviation.
+v1_0_0_pre_es_bake_in = (
+    "676acfc5f9ba902ce327bc2253fbf1570a7354a4"  # config: 2026_usa_cornerstone_v1_0
+)
+
+# Output change: E_USA_ES maps soil N2O, non-energy-use CO2 and general
+# aviation to CEDA sources (#1370 bake-in, #1374 pin to GHG v1.0.0_e22fa77).
+# E_USA_ES covers 99.9% of E_USA_GAS (was 90%). All other bags match
+# 676acfc5. Snapshot cut on the #1374 merge commit 01366126.
+v1_0_0 = "01366126258e096a1712263c961ce49bbbf4d958"  # config: 2026_usa_cornerstone_v1_0; matches .SNAPSHOT_KEY
 
 # Intermediate snapshot SHAs (atomic configs, test fixtures — not release labels)
 TEST_config_default = (
@@ -179,6 +188,7 @@ EF_DOLLAR_YEAR_BY_SNAPSHOT_KEY: dict[str, int] = {
     v1_0_0_pre_bad59cf: 2024,
     v1_0_0_pre_c7000c3: 2024,
     v1_0_0_pre_import_valuation: 2024,
+    v1_0_0_pre_es_bake_in: 2024,
     v1_0_0: 2024,
     TEST_config_default: 2023,
     TEST_fbs_schema: 2023,
