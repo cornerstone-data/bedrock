@@ -128,11 +128,16 @@ def test_only_eligible_sectors_donate() -> None:
 
 
 def _row(
-    sector: str, meta: str, amount: float, flowable: str = gf.CO2
+    sector: str,
+    meta: str,
+    amount: float,
+    flowable: str = gf.CO2,
+    sector_source_name: str = 'NAICS_2017_Code',
 ) -> dict[str, object]:
     return {
         'Flowable': flowable,
         'SectorProducedBy': sector,
+        'SectorSourceName': sector_source_name,
         'MetaSources': meta,
         'AttributionSources': 'Hybrid_Facility_MECS',
         'FlowAmount': amount,
@@ -289,6 +294,36 @@ def _ceiling_fbs() -> pd.DataFrame:
             _row('311', NG_MFG, 20.0),
         ]
     )
+
+
+def test_added_rows_keep_the_receiving_sectors_source_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A BEA construction row comes first in the activity set, so added rows are
+    copied from it. The NAICS sectors that receive them stay labeled NAICS."""
+    construction = _row('230301', NG_MFG, 50.0, sector_source_name='BEA_2017_Code')
+    fbs = pd.concat([pd.DataFrame([construction]), _ceiling_fbs()], ignore_index=True)
+    ghgrp = pd.Series({'324110': 200.0, '327310': 50.0})
+    monkeypatch.setattr(gf, 'ghgrp_co2e_by_naics', lambda year, gases=None: ghgrp)
+    cov = {'32411': 1.0, '327310': 0.9, '311': 0.5}
+    monkeypatch.setattr(
+        gf,
+        'median_coverage',
+        lambda codes: pd.Series([cov[c] for c in codes], index=codes),
+    )
+    out = gf.apply_ghgrp_sector_floor(fbs, gf.SPILL_ANCHOR_YEAR)
+    added = out[
+        out['AttributionSources'].isin([gf.FLOOR_ATTRIBUTION, gf.CEILING_ATTRIBUTION])
+    ].set_index('AttributionSources')
+    assert added['SectorProducedBy'].to_dict() == {
+        gf.FLOOR_ATTRIBUTION: '327310',
+        gf.CEILING_ATTRIBUTION: '311',
+    }
+    assert set(added['SectorSourceName']) == {'NAICS_2017_Code'}
+    # the copied row keeps its own label and amount
+    copied = out[out['SectorProducedBy'] == '230301']
+    assert copied['SectorSourceName'].tolist() == ['BEA_2017_Code']
+    assert copied['FlowAmount'].tolist() == [50.0]
 
 
 @pytest.mark.parametrize(
