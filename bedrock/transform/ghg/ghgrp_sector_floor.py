@@ -564,6 +564,18 @@ def apply_ghgrp_sector_floor(fbs: pd.DataFrame, year: int) -> pd.DataFrame:
     template = (
         out.loc[pool_rows].drop_duplicates('MetaSources').set_index('MetaSources')
     )
+    # The copied row can be another schema's (BEA construction in distillate and
+    # gasoline), so each added row takes its own sector's label.
+    sector_source_name_by_code = out.drop_duplicates('SectorProducedBy').set_index(
+        'SectorProducedBy'
+    )['SectorSourceName']
+    labels = out.groupby('SectorProducedBy')['SectorSourceName'].nunique()
+    two_labels = sorted(str(c) for c in labels.index[labels > 1])
+    if two_labels:
+        logger.warning(
+            f'GHGRP floor: {len(two_labels)} sector codes have more than one '
+            f'SectorSourceName; rows added to them take the first: {two_labels}'
+        )
     added = []
     for table, label in ((add, FLOOR_ATTRIBUTION), (spread, CEILING_ATTRIBUTION)):
         for fuel_name, metas in FUEL_SETS.items():
@@ -580,6 +592,7 @@ def apply_ghgrp_sector_floor(fbs: pd.DataFrame, year: int) -> pd.DataFrame:
                     row = template.loc[meta_name].copy()
                     row['MetaSources'] = meta_name
                     row['SectorProducedBy'] = recipient
+                    row['SectorSourceName'] = sector_source_name_by_code[str(recipient)]
                     row['FlowAmount'] = amount * part
                     row['AttributionSources'] = label
                     added.append(row)
